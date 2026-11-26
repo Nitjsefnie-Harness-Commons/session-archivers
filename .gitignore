@@ -59,6 +59,7 @@
 !/.github/scripts/commit_scopes.py
 !/.github/scripts/diff_coverage.py
 !/.github/scripts/gate_base_freshness.py
+!/.github/scripts/gitleaks_scan.sh
 !/.github/scripts/ratchet_thresholds.py
 !/.github/size-baseline.json
 !/.github/workflows/actionlint.yml

@@ -23,7 +23,7 @@ python run_tests.py     # every tests/test_*.py in its own subprocess; the exit 
 
 CI runs the suites on Linux, Windows and macOS across Python 3.11 to 3.15
 (`.github/workflows/tests.yml`). The lint, types, coverage, wheel, audit and
-actionlint jobs run on Python 3.13.
+actionlint jobs run on Python 3.15.
 
 ## The gates, the way CI runs them
 
@@ -67,16 +67,15 @@ GH_TOKEN="$(gh auth token)" zizmor --no-progress .github/workflows/
 # merge-conflict marker, above 1 is a git grep error
 git grep -nI -E '^(<{7}( |$)|>{7}( |$)|={7}$)' -- .
 
-# ci gate, aggregate job, pull requests only: head freshness, then scopes
+# ci gate, aggregate job, pull requests only: head freshness (the scope check
+# after it is Nitjsefnie-Actions/commit-scopes, which needs a runner)
 export SESSION_ARCHIVERS_HEAD_SHA="$(git rev-parse HEAD)"
 python3 .github/scripts/gate_base_freshness.py
-python3 .github/scripts/commit_scopes.py
 
 # ci gate, aggregate job: the patch coverage reporter's parsers, the coverage
-# floor ratchet's rules, the commit scope check and the fold on inline fixtures
+# floor ratchet's rules and the fold on inline fixtures
 python3 .github/scripts/diff_coverage.py --self-test
 python3 .github/scripts/ratchet_thresholds.py --self-test
-python3 .github/scripts/commit_scopes.py --self-test
 python3 .github/scripts/aggregate_gate.py --self-test
 ```
 
@@ -155,6 +154,51 @@ python3 .github/scripts/aggregate_gate.py --self-test
   `.github/size-baseline.json`). The CI table in `README.md` describes each.
 - `codeql` analyses the Python and the workflow YAML, and findings go to the
   Security tab, not the build.
+- `scorecard` runs the OpenSSF Scorecard weekly (Saturday 02:23 UTC) on the
+  default branch and publishes its SARIF to code scanning; it gates nothing.
+  `coverage comment` runs after `ci gate` on a pull request and posts the
+  patch coverage that `ci gate`'s `diff-coverage` job staged as the
+  `diff-coverage-comment` artifact, as a comment that later runs update; it
+  reads two text files and runs no pull-request code.
+
+## CI shapes that differ from the sibling repositories, on purpose
+
+The weekly CI consistency audit compares this repository with the others. These
+differences are kept, each for the reason named here.
+
+- **Suites without `test-ratchet`.** `Nitjsefnie-Actions/test-ratchet`'s `run`
+  takes `runner: pytest`, `vitest` or `node`, and pytest cannot run these
+  suites (the README's note on the missing speed gate), so `tests` runs
+  `run_tests.py` itself and the coverage floor ratchet is `ratchet_thresholds.py`
+  with `ratchet-push.yml`.
+- **`release.yml` without a gate-waiting job.** `tag.yml` waits for the gates
+  and `ci gate`'s `aggregate` on the commit before it pushes `vX.Y.Z`, so the
+  tag a release runs on has already passed them; `release.yml`'s `build` then
+  re-runs every suite and `publish` attests and uploads. The jobs are `build`
+  and `publish`, not `release-gates`, `release-build` and `release-publish`. A
+  `v*` tag pushed by hand skips `tag.yml`'s wait and is gated only by that
+  suite re-run.
+- **`ci-gate.yml` as one workflow of reusable legs.** `ci gate` also runs on
+  every push to `main` and by dispatch, because `ratchet push` (a `workflow_run`
+  on `ci gate`) and `tag` read that push run's result; its legs are reusable
+  workflows so that each reports as `<leg> / <job>`, the check names the
+  ruleset requires. That is why it needs `contents: read` at the top, a group
+  keyed on `github.run_id` outside a pull request, and a fold script rather than
+  `discord-mailbox`'s single `ci-gate` job.
+- **Leaf workflow triggers and concurrency groups.** A leg's `pull_request`
+  trigger stays until the ruleset requires `aggregate` (the comment on that
+  trigger in each leg), and it has no `push` trigger of its own because
+  `ci gate` runs it on a push. Its group `<leg>-<ref>` outside `ci gate` and
+  `<leg>-called-<run id>` inside it keeps a called run from cancelling the
+  standalone run and leaves cancelling to the caller's group (the same
+  expression `Nitjsefnie-Actions/comment-ratchet`'s `audit.yml` uses).
+- **`secrets.yml`.** The scan config comes from the trusted commit, so this
+  repository ships no `.gitleaks.toml` that a change could use to exempt its
+  own finding; the default rules apply when the trusted commit has none. The
+  cron (`'41 5 * * *'`) is one of the several the repositories use and no
+  value is shared by all of them. The gitleaks download keeps the longer retry
+  budget (`--retry 8 --retry-all-errors --retry-max-time 300`) beside
+  `--connect-timeout 10 --max-time 60`.
 
 ## A new file is invisible until you name it
 
@@ -206,8 +250,9 @@ is valid only with type `ci`, compared case-insensitively; `ci gate` refuses a
 pull request carrying a commit that pairs one with any other type.
 A manifest bump written by hand uses `ci(deps)`, as this repository's own
 manifest commits do; Dependabot's pull requests carry the prefix
-`.github/dependabot.yml` configures (`deps` for the pip manifests, `ci` for the
-workflow actions).
+`.github/dependabot.yml` configures (`ci` for both the pip manifests and the
+workflow actions, the pip entry with `include: scope`, so a pip bump is titled
+`ci(deps): Bump …` or `ci(deps-dev): Bump …`).
 
 `__version__` in `session_archivers/__init__.py` is the release. Between
 releases `main` carries a development version, `X.Y.Z.devN`, which the `tag`

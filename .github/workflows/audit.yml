@@ -37,7 +37,7 @@ jobs:
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.15"
           cache: pip
 
       - name: Install pip-audit
@@ -67,8 +67,11 @@ jobs:
         # real finding. A blanket retry would re-run a genuine vulnerability
         # three times before reporting it, and a gate that goes red for
         # reasons unrelated to its subject is one people learn to ignore. So
-        # this retries ONLY on a transport error and reports anything else
-        # immediately and verbatim.
+        # this retries ONLY transport/service failures: connection errors,
+        # could-not-connect, SSLError, HTTP 5xx, rate-limited 429 (the sole
+        # retried 4xx, checked before the other 4xx responses, which exit
+        # immediately) and a ServiceError exception. Findings and every other
+        # failure are reported immediately and verbatim.
         run: |
           audit() {
             for attempt in 1 2 3; do
@@ -76,8 +79,18 @@ jobs:
                 cat audit.out
                 return 0
               fi
-              if grep -qiE 'connection (aborted|reset|error)|read timed out|temporary failure in name resolution' audit.out; then
-                echo "attempt $attempt: transport failure talking to PyPI, retrying"
+              if grep -qiE '4[0-9][0-9] Client Error' audit.out \
+                  && ! grep -qiE '429 (Client Error|Too Many Requests)' audit.out; then
+                echo "pip-audit failed with a non-retryable 4xx client error: $*" >&2
+                cat audit.out >&2
+                return 1
+              fi
+              if grep -qiE 'connection (aborted|reset|error)|read timed out|temporary failure in name resolution' audit.out \
+                  || grep -qiE 'Could not connect to (PyPI|OSV).*vulnerability feed' audit.out \
+                  || grep -qiE '(^|[[:space:]])[[:alnum:]_.]*SSLError:' audit.out \
+                  || grep -qiE '5[0-9][0-9] Server Error|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout|429 (Client Error|Too Many Requests)' audit.out \
+                  || grep -qiE '(^|[[:space:]])(pip_audit\._service\.interface\.)?ServiceError:' audit.out; then
+                echo "attempt $attempt: transport/service failure, retrying"
                 tail -n 5 audit.out
                 sleep $(( attempt * 15 ))
                 continue
@@ -86,7 +99,7 @@ jobs:
               cat audit.out >&2
               return 1
             done
-            echo "pip-audit could not reach PyPI after 3 attempts:" >&2
+            echo "pip-audit exhausted 3 attempts after a transport/service failure: $*" >&2
             cat audit.out >&2
             return 1
           }

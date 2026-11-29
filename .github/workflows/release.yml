@@ -43,7 +43,7 @@ jobs:
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.15"
 
       - name: Install the build backend
         run: python -m pip install --require-hashes -r requirements-build.txt
@@ -74,7 +74,7 @@ jobs:
         # gets umask 022, after the rm drops the build/ and egg-info that
         # `pip install .` left under its own umask, which setuptools would
         # reuse; pyproject.toml pins the backend. So these commands, run on
-        # a checkout of the tag with Python 3.13, reproduce the published hash.
+        # a checkout of the tag with Python 3.15, reproduce the published hash.
         run: |
           rm -rf -- build session_archivers.egg-info
           umask 022

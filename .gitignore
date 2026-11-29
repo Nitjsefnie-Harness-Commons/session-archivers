@@ -56,7 +56,6 @@
 !/.github/dependabot.yml
 !/.github/scripts/
 !/.github/scripts/aggregate_gate.py
-!/.github/scripts/commit_scopes.py
 !/.github/scripts/diff_coverage.py
 !/.github/scripts/gate_base_freshness.py
 !/.github/scripts/ratchet_thresholds.py
@@ -67,11 +66,13 @@
 !/.github/workflows/claim.yml
 !/.github/workflows/codeql.yml
 !/.github/workflows/comment-share.yml
+!/.github/workflows/coverage-comment.yml
 !/.github/workflows/lint.yml
 !/.github/workflows/pin-guard.yml
 !/.github/workflows/pr-gate.yml
 !/.github/workflows/ratchet-push.yml
 !/.github/workflows/release.yml
+!/.github/workflows/scorecard.yml
 !/.github/workflows/secrets.yml
 !/.github/workflows/size-baseline.yml
 !/.github/workflows/tag.yml

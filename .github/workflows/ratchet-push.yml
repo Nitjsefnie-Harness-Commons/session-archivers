@@ -148,7 +148,7 @@ jobs:
           tree="$(git -C "$repo" write-tree)"
           commit="$(git -C "$repo" -c user.name='github-actions[bot]' \
             -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit-tree "$tree" -p "$fetched" -m 'chore(ratchet): raise the coverage floor (automated)')"
+            commit-tree "$tree" -p "$fetched" -m 'chore(ratchet): raise the coverage floor')"
           if ! git -C "$repo" push --quiet origin "$commit:refs/heads/main"; then
             git -C "$repo" fetch --quiet origin main
             if [ "$fetched" = "$(git -C "$repo" rev-parse FETCH_HEAD)" ]; then

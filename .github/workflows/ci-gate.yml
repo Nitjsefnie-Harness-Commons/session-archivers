@@ -109,6 +109,7 @@ jobs:
 
   diff-coverage:
     # Information only, so not in aggregate's needs; see the script's docstring.
+    # The comment is posted by coverage-comment.yml from the staged artifact.
     needs: tests
     if: ${{ !cancelled() && github.event_name == 'pull_request' && (needs.tests.result == 'success' || needs.tests.result == 'failure') }}
     runs-on: ubuntu-latest
@@ -126,8 +127,11 @@ jobs:
           path: ${{ runner.temp }}/coverage-xml
 
       - name: Report the coverage of the lines this pull request adds
+        id: report
+        # coverage-comment.yml posts the staged report on the pull request.
         env:
           SESSION_ARCHIVERS_TESTS_RESULT: ${{ needs.tests.result }}
+          SESSION_ARCHIVERS_PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           artifact="$RUNNER_TEMP/coverage-xml"
           if [ ! -d "$artifact" ] || [ -z "$(ls -A "$artifact")" ]; then
@@ -139,8 +143,20 @@ jobs:
             exit 0
           fi
           git -c core.quotePath=false diff --text --no-ext-diff --no-textconv --find-renames --unified=0 HEAD^1 HEAD > "$RUNNER_TEMP/patch.diff"
-          python3 .github/scripts/diff_coverage.py --coverage "$artifact/coverage.xml" --diff "$RUNNER_TEMP/patch.diff" > "$RUNNER_TEMP/body.md"
-          cat "$RUNNER_TEMP/body.md" >> "$GITHUB_STEP_SUMMARY"
+          out="$RUNNER_TEMP/diff-coverage"
+          mkdir -p "$out"
+          python3 .github/scripts/diff_coverage.py --coverage "$artifact/coverage.xml" --diff "$RUNNER_TEMP/patch.diff" > "$out/body.md"
+          cat "$out/body.md" >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' "$SESSION_ARCHIVERS_PR_NUMBER" > "$out/pr-number.txt"
+          echo "staged=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the patch coverage comment
+        if: steps.report.outputs.staged == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diff-coverage-comment
+          path: ${{ runner.temp }}/diff-coverage/
+          if-no-files-found: error
 
   aggregate:
     needs: [classify, tests, lint, types, audit, codeql, actionlint]
@@ -176,19 +192,15 @@ jobs:
         run: python3 .github/scripts/gate_base_freshness.py
 
       - name: Refuse a workflow-name scope outside the ci type
+        # The action fetches main itself and judges origin/main..HEAD.
         if: github.event_name == 'pull_request'
-        env:
-          SESSION_ARCHIVERS_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 .github/scripts/commit_scopes.py
+        uses: Nitjsefnie-Actions/commit-scopes@645ca8f43b00199cebeed7a5d305b4224e902a60 # v1.0.0
 
       - name: Self-test the patch coverage reporter
         run: python3 .github/scripts/diff_coverage.py --self-test
 
       - name: Self-test the coverage floor ratchet
         run: python3 .github/scripts/ratchet_thresholds.py --self-test
-
-      - name: Self-test the commit scope check
-        run: python3 .github/scripts/commit_scopes.py --self-test
 
       - name: Self-test the fold
         run: python3 .github/scripts/aggregate_gate.py --self-test

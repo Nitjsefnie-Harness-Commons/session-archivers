@@ -7,7 +7,7 @@ name = "session-archivers"
 dynamic = ["version"]
 description = "R2 session archivers for Claude Code, Kimi and Codex agent sessions"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 license = "MIT"
 authors = [{ name = "Nitjsefnie" }]
 keywords = ["claude", "codex", "kimi", "archive", "r2", "agents"]

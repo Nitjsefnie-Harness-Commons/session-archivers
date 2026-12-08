@@ -6,7 +6,7 @@
 # day into the job that produces the published artifact.
 #
 # Every release file of every pin is listed, so the file installs on any
-# platform and any Python 3.11 or newer. The wheel build's own backend
+# platform and any Python 3.14 or newer. The wheel build's own backend
 # (setuptools, from pyproject.toml's build-system.requires) is resolved by
 # build in its isolated environment and is not covered by these hashes.
 #
@@ -15,7 +15,7 @@
 # with this command, run from the repository root, its output replacing every
 # pin below. It reads the top-level pins from this file, so a bumped pin
 # stays bumped:
-#   grep -E '^build==' requirements-build.txt | cut -d' ' -f1 | uv pip compile --generate-hashes --universal --python-version 3.11 --no-header -
+#   grep -E '^build==' requirements-build.txt | cut -d' ' -f1 | uv pip compile --generate-hashes --universal --python-version 3.14 --no-header -
 build==1.6.1 \
     --hash=sha256:51cc11666391ab6f092070437ac747002ff46f3e4113a3622177ee6b488bfc53 \
     --hash=sha256:ecd351a4be9d35a9eaaba244a7687143c9c7d4aea6ac964e7e7ddab20cbcf4e7

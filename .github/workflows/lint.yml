@@ -8,9 +8,6 @@ name: lint
 # there for.
 
 on:
-  # Until the ruleset requires `aggregate`: the required pylint and
-  # pycodestyle checks come only from this run.
-  pull_request:
   workflow_call:
   workflow_dispatch:
 

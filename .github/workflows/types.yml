@@ -11,9 +11,6 @@ name: types
 # The one runtime dependency, boto3, installs with `.` below.
 
 on:
-  # Until the ruleset requires `aggregate`: the required pyright check
-  # comes only from this run.
-  pull_request:
   workflow_call:
   workflow_dispatch:
 

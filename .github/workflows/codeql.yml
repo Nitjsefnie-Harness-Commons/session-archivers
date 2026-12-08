@@ -17,9 +17,6 @@ name: codeql
 # would never be applied to a file last touched last year.
 
 on:
-  # Only for the required bare analyze checks (a ci gate leg reports
-  # `codeql / analyze (python)`); goes once the ruleset requires `aggregate`.
-  pull_request:
   workflow_call:
   schedule:
     # Wednesday 03:47 UTC. Off the hour and off Monday deliberately: the top

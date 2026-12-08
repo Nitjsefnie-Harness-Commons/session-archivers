@@ -1002,11 +1002,11 @@ def test_codex_stores_each_keys_newest_rollout_and_deletes_none_of_two(tmp):
         body = stored.read_bytes()
         assert lzma.decompress(client.objects[wire]) == (
             zstd.decompress(body) if stored.suffix == ".zst" else body), wire
-    (kept, other), young = rows[f"sessions/{phash}/t3/wire.jsonl.xz"], list(rows.values())[-1][0]
-    newer, older = rows[f"sessions/{phash}/t4/wire.jsonl.xz"]
+    (twin, _), _, (kept, other), (newer, older), *_, (young, _) = rows.values()
     shared = "  kept, another rollout of its thread is on disk ({}): {}".format
-    assert [line for line in said if any(p.name in line for p in (kept, older, young))
-            and "another rollout" in line] == [shared(other, kept), shared(newer, older)] * 2, said
+    assert [line for line in said if any(p.name in line for p in (twin, kept, older, young))
+            and " on disk" in line] == [f"  kept, its .zst twin is still on disk: {twin}",
+                                        shared(other, kept), shared(newer, older)] * 2, said
 
 
 def test_codex_deletes_a_stale_stored_rollout_but_never_an_archived_one(tmp):

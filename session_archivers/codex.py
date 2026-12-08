@@ -182,12 +182,14 @@ def rollout_key(path, meta):
 
 
 def _rollouts(root, pattern):
-    return sorted(p for tail in ('', '.zst') for p in root.glob(pattern + tail))
+    return sorted(p for tail in ('', '.zst') for p in root.glob(pattern + tail)
+                  if not (tail and p.with_suffix('').exists()))
 
 
 def find_rollouts():
     '''Every rollout on this machine, .jsonl or .jsonl.zst: sessions/ then
-    the flat archived_sessions/, each oldest first.'''
+    the flat archived_sessions/, each oldest first. A .zst beside its .jsonl
+    is left out: Codex reads the .jsonl, and it holds the newer bytes.'''
     return (_rollouts(SESSIONS_DIR, '**/rollout-*.jsonl')
             + _rollouts(ARCHIVED_SESSIONS_DIR, 'rollout-*.jsonl'))
 
@@ -347,6 +349,10 @@ def _retire_local(path, key, dest, cutoff):
     '''
     if not runtime.is_old(path, cutoff):
         return False
+    if path.with_name(path.name + '.zst').exists():
+        # Gone, it would leave the .zst to be stored over its newer bytes.
+        dest.log(f'  kept, its .zst twin is still on disk: {path}')
+        return False
     if not dest.holds(path, key):
         runtime.log_kept_unverified(dest.log, path)
         return False
@@ -374,7 +380,8 @@ def archive_rollouts(dest, cutoff):
         try:
             meta = read_session_meta(path)
         except Exception as e:  # pylint: disable=broad-except
-            # A .zst that will not inflate: kept, and the run fails.
+            # A head that cannot be read, such as a .zst that will not
+            # inflate: kept, and the run fails.
             dest.log(f'unreadable: {path} err={e}')
             tally['failed'] += 1
             continue

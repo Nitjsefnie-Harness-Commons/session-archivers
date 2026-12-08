@@ -135,11 +135,11 @@ class _SkippingStore(_STORE.Store):  # pylint: disable=too-few-public-methods
         self.skip = tuple(skip)
         self.skipped = []
 
-    def upload_file(self, local_path, key):
+    def upload_file(self, local_path, key, **kwargs):
         if any(fragment in key for fragment in self.skip):
             self.skipped.append(key)
             return False
-        return super().upload_file(local_path, key)
+        return super().upload_file(local_path, key, **kwargs)
 
 
 def _skipping_dest(*fragments):
@@ -975,47 +975,54 @@ def test_codex_finds_every_rollout_under_the_date_buckets(tmp):
 
 
 def test_codex_archives_main_rollouts_under_their_thread_ids_and_one_marker(tmp):
-    """One project.json per project, not per rollout."""
+    """One project.json per project, not per rollout. Subagent threads reuse
+    the parent's session_id, so the uuid keys them."""
     sessions = Path(tmp) / "sessions"
     _rollout(sessions, "21", "1-2-3-4-5", {"session_id": "thread-a", "cwd": "/proj"})
     _rollout(sessions, "20", "6-7-8-9-0", {"session_id": "t2", "cwd": "/proj"})
+    _rollout(sessions, "22", "aaaa-bb-cc-dd-eeee",
+             {"session_id": "thread-a", "cwd": "/proj", "parent_thread_id": "thread-a"})
     phash = _CODEX.project_hash("/proj")
     dest, client, _ = _dest()
-    assert _codex_walk(sessions, dest, _cutoff()) == (3, 0, 0, 0)
+    assert _codex_walk(sessions, dest, _cutoff()) == (4, 0, 0, 0)
     assert f"sessions/{phash}/thread-a/wire.jsonl.xz" in client.objects
+    assert (f"sessions/{phash}/thread-a/subagents/aaaa-bb-cc-dd-eeee/wire.jsonl.xz"
+            in client.objects)
     assert [k for k in client.objects if k.endswith("project.json")] == [
         f"sessions/{phash}/project.json"]
     assert json.loads(client.objects[f"sessions/{phash}/project.json"]) == {
         "path": "/proj"}
 
 
-def test_codex_keys_a_subagent_rollout_per_file(tmp):
-    """Subagent threads reuse the parent's session_id, so the uuid keys them."""
-    sessions = Path(tmp) / "sessions"
-    _rollout(sessions, "21", "aaaa-bb-cc-dd-eeee",
-             {"session_id": "thread-a", "cwd": "/proj",
-              "parent_thread_id": "thread-a"})
-    phash = _CODEX.project_hash("/proj")
-    dest, client, _ = _dest()
-    assert _codex_walk(sessions, dest, _cutoff()) == (2, 0, 0, 0)
-    assert (f"sessions/{phash}/thread-a/subagents/aaaa-bb-cc-dd-eeee/wire.jsonl.xz"
-            in client.objects)
-
-
-def test_codex_skips_a_rollout_with_no_session_meta(tmp):
-    """It has no thread identity; filing it under a guess is permanent."""
-    sessions = Path(tmp) / "sessions"
-    _write(sessions / "2026" / "08" / "21"
-           / "rollout-2026-08-21T10-00-00-1-2-3-4-5.jsonl",
+def test_codex_stores_a_jsonl_over_its_zst_twin_and_skips_a_headless_one(tmp):
+    """Codex can leave both forms and reads the .jsonl first; so does the walk,
+    deleting neither while both exist. No session_meta, no identity: skipped."""
+    sessions, archived = Path(tmp) / "sessions", Path(tmp) / "archived_sessions"
+    _write(sessions / "2026" / "08" / "20" / "rollout-2026-08-20T10-00-00-0-0-0-0-0.jsonl",
            '{"type": "event_msg"}\n')
+    pairs = {}
+    for thread, uuid in (("t", "1-2-3-4-5"), ("u", "6-7-8-9-0")):
+        zst = _rollout(sessions, "21", uuid, {"session_id": thread, "cwd": "/p"},
+                       days_old=10, zst=True)
+        newest = zstd.decompress(zst.read_bytes()) + b'{"type": "turn"}\n'
+        pairs[thread] = [zst, _write(zst.with_suffix(""), newest, days_old=10)]
+    archived.mkdir()
+    pairs["u"] = [p.rename(archived / p.name) for p in pairs["u"]]
     dest, client, _ = _dest()
+    assert _codex_walk(sessions, dest, _cutoff()) == (3, 0, 0, 1)
     assert _codex_walk(sessions, dest, _cutoff()) == (0, 0, 0, 1)
-    assert client.objects == {}
+    assert len(client.puts) == 3
+    for thread, (zst, jsonl) in pairs.items():
+        assert zst.exists() and jsonl.exists(), thread
+        wire = f"sessions/{_CODEX.project_hash('/p')}/{thread}/wire.jsonl.xz"
+        assert lzma.decompress(client.objects[wire]) == jsonl.read_bytes(), thread
 
 
 def test_codex_deletes_a_stale_stored_rollout_but_never_an_archived_one(tmp):
     """Codex unarchives a thread by moving its rollout back into sessions/. A
-    .zst one is stored as the JSONL it inflates to, under the .jsonl key."""
+    .zst one is stored as the JSONL it inflates to, under the .jsonl key. A
+    dry run uploads nothing, but counts what it would upload as stored, so
+    its preview lists the deletion a real run makes."""
     wire = f"sessions/{_CODEX.project_hash('/proj')}/t/wire.jsonl.xz"
     for zst in (False, True):
         sessions = Path(tmp) / str(zst) / "sessions"
@@ -1028,6 +1035,9 @@ def test_codex_deletes_a_stale_stored_rollout_but_never_an_archived_one(tmp):
         assert _codex_walk(sessions, dest, _cutoff()) == (2, 0, 0, 0)
         assert archived.exists()
         archived.rename(path)
+        dest, client, said = _dest(dry_run=True)
+        _codex_walk(sessions, dest, _cutoff())
+        assert (client.puts, path.exists(), f"  DRY rm {path}" in said) == ([], True, True), said
         dest, client, said = _dest()
         assert _codex_walk(sessions, dest, _cutoff()) == (2, 1, 0, 0)
         assert archived_client.objects == client.objects
@@ -1057,19 +1067,6 @@ def test_codex_keeps_an_unproven_stale_rollout_and_a_fresh_stored_one(tmp):
                                         _cutoff())
         assert path.exists()
         assert any(_KEPT in line and str(path) in line for line in said) == bool(days), said
-
-
-def test_codex_dry_run_previews_the_deletion_a_real_run_makes(tmp):
-    """Nothing is uploaded, but what the run would upload counts as stored,
-    so the preview lists the stale rollout a real run deletes."""
-    sessions = Path(tmp) / "sessions"
-    path = _rollout(sessions, "21", "1-2-3-4-5",
-                    {"session_id": "t", "cwd": "/proj"}, days_old=10)
-    dest, client, said = _dest(dry_run=True)
-    _codex_walk(sessions, dest, _cutoff())
-    assert client.puts == []
-    assert path.exists()
-    assert f"  DRY rm {path}" in said, said
 
 
 def test_codex_counts_a_failed_marker_upload(tmp):
@@ -1103,15 +1100,17 @@ def test_codex_main_archives_and_saves_the_manifest(tmp):
 
 
 def test_codex_main_keeps_logs_and_fails_a_rollout_it_cannot_store(tmp):
-    """A .zst that is garbage, cut off past its head or read by a Python
+    """A .zst that is garbage, cut off in or past its head or read by a Python
     without zstd, or a refused put; the .jsonl beside it still archives."""
     sessions = Path(tmp) / "sessions"
     _rollout(sessions, "20", "6-7-8-9-0", {"session_id": "t2", "cwd": "/a"})
     path = _rollout(sessions, "21", "1-2-3-4-5", {"session_id": "t", "cwd": "/a"},
                     days_old=10, zst=True)
-    whole, wire = path.read_bytes(), f"sessions/{_CODEX.project_hash('/a')}/t/wire.jsonl.xz"
+    whole = path.read_bytes()
+    wire = f"sessions/{_CODEX.project_hash('/a')}/t/wire.jsonl.xz"
     for n, (body, module, refused, said) in enumerate((
             (b"not zstd", zstd, (), "unreadable"), (whole, None, (), "unreadable"),
+            (whole[:len(whole) // 2], zstd, (), "unreadable"),
             (whole + zstd.compress(b"{}\n")[:5], zstd, (), "upload failed"),
             (whole, zstd, (wire,), "upload failed"))):
         _write(path, body, days_old=10)
@@ -1406,19 +1405,20 @@ def test_codex_writer_lock_probe_reads_absent_unopenable_and_windows(tmp):
 
 
 def test_codex_keeps_a_stale_rollout_a_live_writer_still_holds(tmp):
-    """A thread idle past the retention gate is still being written."""
+    """A thread idle past the retention gate is still being written, any form."""
     thread = _thread_id(1)
     locks = Path(tmp) / "locks"
-    path = _write(Path(tmp) / f"rollout-2026-08-21T10-00-00-{thread}.jsonl",
-                  "{}\n", days_old=10)
-    dest, _, said = _dest()
-    _stored(dest, path, "sessions/h/t/wire.jsonl")
     with sandbox(_CODEX, WRITER_LOCKS_DIR=locks), \
             _held_writer_lock(locks, thread):
-        assert not _CODEX._retire_local(path, "sessions/h/t/wire.jsonl", dest,
-                                        _cutoff())
-    assert path.exists()
-    assert any("live writer" in line for line in said), said
+        for suffix in (".jsonl", ".jsonl.zst"):
+            path = _write(Path(tmp) / suffix / f"rollout-2026-08-21T10-00-00-{thread}{suffix}",
+                          "{}\n", days_old=10)
+            dest, _, said = _dest()
+            _stored(dest, path, "sessions/h/t/wire.jsonl")
+            assert not _CODEX._retire_local(path, "sessions/h/t/wire.jsonl", dest,
+                                            _cutoff())
+            assert path.exists()
+            assert any("live writer" in line for line in said), said
 
 
 def test_codex_main_prunes_thread_history_after_the_rollout_pass(tmp):

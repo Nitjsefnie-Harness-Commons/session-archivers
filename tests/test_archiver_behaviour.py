@@ -33,6 +33,7 @@ import _util
 _CODEX = _util.load_package_module("codex")
 _PROVIDER = _util.load_package_module("provider")
 _SETTINGS = _util.load_package_module("settings")
+_STORE = _util.load_package_module("store")
 
 
 # --- project hashing --------------------------------------------------------
@@ -102,6 +103,15 @@ def test_rollout_key_refuses_to_guess(tmp):
     assert _CODEX.rollout_key("r.jsonl", {}) is None
     assert _CODEX.rollout_key("r.jsonl", {"session_id": "t"}) is None
     assert _CODEX.rollout_key("r.jsonl", {"cwd": "/p"}) is None
+
+
+def test_retiring_a_thread_goes_newest_first_and_a_failed_rm_keeps_its_source_dry_run_too(tmp):
+    root, revert = _util.write(Path(tmp) / "1-2-3-4-5.jsonl", "{}\n"), Path(tmp) / "1-2-3-4-5_6.jsonl"
+    revert.mkdir()  # a directory's unlink fails on every platform, as a held-open file's does on Windows
+    said, kept = [], f"  kept, another rollout of its thread is on disk ({revert}): {root}"
+    runs = [_CODEX._retire_threads(_STORE.Store(_util.FakeS3("b"), "b", said.append, dry), ready, [root, revert])
+            for dry, ready in ((True, [root]), (False, [root, revert]))]
+    assert (runs, root.exists(), said[::2]) == ([0, 0], True, [kept, kept]), said
 
 
 # --- session_meta reading ---------------------------------------------------

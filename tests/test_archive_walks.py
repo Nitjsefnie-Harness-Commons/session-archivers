@@ -1013,27 +1013,28 @@ def test_codex_deletes_a_stale_stored_rollout_but_never_an_archived_one(tmp):
     """Codex unarchives a thread by moving its rollout back into sessions/. A .zst one is
     stored as the JSONL it inflates to, under the .jsonl key. A dry run uploads nothing, but
     counts what it would upload as stored, so its preview lists the deletion a real run makes.
-    A revert (<thread-id>_<rollout-id>, its root's session_id) has its own key; a thread goes whole."""
+    A revert has its own key; a thread goes whole, and a fresh subagent's is a thread of its own."""
     meta, prefix = {"session_id": "1-2-3-4-5", "cwd": "/proj"}, f"sessions/{_CODEX.project_hash('/proj')}/1-2-3-4-5/"
     for zst, sessions in ((False, Path(tmp) / "jsonl" / "sessions"), (True, Path(tmp) / "zst" / "sessions")):
         paths = [_rollout(sessions, "21", "1-2-3-4-5" + tail, meta, 10, zst, n) for n, tail in enumerate(("", "_6-6-6-6-6"))]
+        sub = _rollout(sessions, "21", "7-7-7-7-7", meta | {"parent_thread_id": "1-2-3-4-5"}, zst=zst)
         jsonl = {prefix + leg: zstd.decompress(p.read_bytes()) if zst else p.read_bytes()
                  for leg, p in zip(("wire.jsonl.xz", "rollouts/6-6-6-6-6/wire.jsonl.xz"), paths)}
         (sessions.parent / "archived_sessions").mkdir()
         archived = paths[0].rename(sessions.parent / "archived_sessions" / paths[0].name)  # its stale revert stays too
         dest, archived_client, _ = _dest()
-        assert (_codex_walk(sessions, dest, _cutoff(7)), [p.exists() for p in (archived, paths[1])]) == ((3, 0, 0, 0), [True] * 2)
+        assert (_codex_walk(sessions, dest, _cutoff(7)), [p.exists() for p in (archived, paths[1])]) == ((4, 0, 0, 0), [True] * 2)
         archived.rename(paths[0])
         dest, client, said = _dest(dry_run=True)
-        assert (_codex_walk(sessions, dest, _cutoff(7)), client.puts, all(f"  DRY rm {p}" in said for p in paths)) == ((3, 0, 0, 0), [], True)
+        assert (_codex_walk(sessions, dest, _cutoff(7)), client.puts, all(f"  DRY rm {p}" in said for p in paths)) == ((4, 0, 0, 0), [], True)
         dest, client, said = _dest()
         os.utime(paths[1])  # written today, the revert reads its stale root, so neither goes until both are stale
         first = _codex_walk(sessions, dest, _cutoff(7)), [p.exists() for p in paths]
         _age(paths[1], 10)
-        assert (first, _codex_walk(sessions, dest, _cutoff(7))) == (((3, 0, 0, 0), [True] * 2), (1, 2, 0, 0))
+        assert (first, _codex_walk(sessions, dest, _cutoff(7))) == (((4, 0, 0, 0), [True] * 2), (1, 2, 0, 0))
         assert archived_client.objects == client.objects
-        assert {k: lzma.decompress(v) for k, v in client.objects.items() if "wire" in k} == jsonl
-        assert not any(p.exists() for p in paths)
+        assert {k: lzma.decompress(v) for k, v in client.objects.items() if "wire" in k and "/subagents/" not in k} == jsonl
+        assert [p.exists() for p in paths + [sub]] == [False, False, True]
         assert [s for s in said if "kept," in s] == [f"  kept, another rollout of its thread is on disk ({paths[1]}): {paths[0]}"], said
 
 

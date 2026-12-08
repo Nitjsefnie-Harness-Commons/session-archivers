@@ -405,12 +405,11 @@ def main():
             dest, zai_dest, cutoff, local_dest=local_dest,
             openrouter_dest=openrouter_dest, unreachable=unreachable)
 
-        if not args.dry_run:
-            for each in (s for s in stores if s not in unreachable):
-                try:
-                    each.save_manifest()
-                except Exception as e:  # pylint: disable=broad-except
-                    log(f'manifest save failed: {type(e).__name__}: {e}')
+        for each in (s for s in stores if s not in unreachable):
+            try:
+                each.save_manifest()  # a dry run's only logs what it would do
+            except Exception as e:  # pylint: disable=broad-except
+                log(f'manifest save failed: {type(e).__name__}: {e}')
 
         n_fail += len(unreachable)
         names = ','.join(each.bucket for each in stores if each in unreachable)

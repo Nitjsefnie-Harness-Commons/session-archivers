@@ -4,8 +4,7 @@
 Designed to run hourly via cron or Task Scheduler.
 
 Behaviour per run:
-1. Acquire single-instance lock. If a previous run still holds it, exit
-   silently.
+1. Acquire single-instance lock. If a previous run still holds it, exit 0.
 2. Sweep claude-local stale paths (files / dirs older than DAYS):
    ~/.claude/debug/*, ~/.claude/file-history/*/, ~/.claude/telemetry/*
 3. For every project under ~/.claude/projects/<project>/:
@@ -40,8 +39,8 @@ Flags:
 
 A bucket that cannot be listed is logged and skipped; the run goes on.
 
-Exit code: 0 on success, 1 if any upload failed or any bucket could not be
-listed.
+Exit code: 1 if an upload (not the manifest) failed, a bucket could not be
+listed or the run raised, else 0.
 '''
 
 import argparse
@@ -122,12 +121,11 @@ class _ProviderCache:
     """uuid -> [size at scan time, [families], [unknown model ids]] per machine.
 
     The routing scan reads a whole transcript; without a memo every hourly
-    run re-read every transcript in the tree just to re-learn what its
-    assistant entries already said. Append-only no longer means the memo
-    holds: a GROWING file can gain a family, so the cache is reused only
-    while the size is unchanged — a file that shrank was rewritten under the
-    same uuid, and one that grew may name something new. Both are scanned
-    again.
+    run re-read every transcript in the tree to re-learn what its assistant
+    entries already said. Append-only no longer means the memo holds: a
+    GROWING file can gain a family, so the cache is reused only while the
+    size is unchanged — a file that shrank was rewritten under the same uuid,
+    and one that grew may name something new. Both are rescanned.
 
     The file carries CACHE_FORMAT in an envelope; a file without exactly that
     format loads as empty, so a pre-openrouter memo can never answer for a
@@ -136,7 +134,8 @@ class _ProviderCache:
     `record` sizes with the PRE-scan stat, so a file that grows while being
     read records a size below its current one and the next run rescans —
     the growth might contain the first assistant entry. `save` keeps only
-    the sessions this run classified (`seen`), so a deleted one's entry goes.
+    the sessions this run classified (`seen`), so a deleted one's entry goes
+    next real run.
     """
 
     def __init__(self, path):

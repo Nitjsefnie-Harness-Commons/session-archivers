@@ -107,9 +107,10 @@ the OS keeps one, and otherwise a random id the first real run generates and
 keeps in `~/.session-archivers/machine-id` (a dry run writes none). Deleting
 or emptying that file gives the machine a new manifest, every file still on
 disk uploads again, and the old manifest stays in the bucket; a file that
-cannot be read stops the run instead. Earlier releases named the manifest of a machine with no OS id
-by its hostname's hash instead; the first run since reads that one, so nothing
-uploads again, and deletes it once the manifest is saved under its new name.
+cannot be read stops the run instead. Earlier releases named the manifest of
+a machine with no OS id by its hostname's hash instead; the first run since
+reads that one, so nothing uploads again, and deletes it once the manifest is
+saved under its new name.
 
 ## Configuration
 
@@ -160,8 +161,8 @@ server reports whatever alias it was started with, so a new GGUF on that lane
 means a new needle in `provider.KNOWN_FAMILIES`, never a catch-all.
 Classifications are memoised in `~/.claude/cleanup-sessions.providers.json`
 keyed by uuid and size, so an unchanged transcript is not re-read every run.
-A real run saves only the entries of the sessions it found on disk, so a
-deleted session's entry goes with it.
+A real run saves only the entries of the sessions it found on disk, so the
+next real run, which no longer finds a deleted session, drops its entry.
 
 ## Where this came from
 

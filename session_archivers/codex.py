@@ -106,11 +106,9 @@ def project_hash(cwd):
 
 
 def rollout_uuid(path):
-    '''The uuid embedded in rollout-<timestamp>-<uuid>.jsonl.
-
-    The R2 key uses it only for SUBAGENT rollouts, whose session_id is their
-    parent's and therefore not unique per file. Accepts .jsonl and .jsonl.zst
-    names.
+    '''The uuid in rollout-<timestamp>-<uuid>.jsonl[.zst]; for a revert's name,
+    neither id, yet frozen: a SUBAGENT rollout, whose session_id is its
+    parent's and so not unique per file, is keyed by it.
     '''
     stem = Path(path).name
     for suffix in ('.zst', '.jsonl'):  # Codex compresses old rollouts to .jsonl.zst
@@ -122,7 +120,8 @@ def rollout_uuid(path):
 
 def rollout_thread_id(path):
     '''The thread id in a rollout's name: the rollout_uuid of the part before
-    the _<rollout-id> a revert adds (rollout-<ts>-<thread-id>_<rollout-id>).'''
+    the _<rollout-id> a revert adds (rollout-<ts>-<thread-id>_<rollout-id>),
+    or of the whole name when that part does not parse.'''
     head = Path(path).name.partition('_')[0]
     return rollout_uuid(head if len(head.split('-')) >= 5 else path)
 

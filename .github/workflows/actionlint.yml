@@ -71,7 +71,8 @@ jobs:
         # that URL serves at run time.
         run: |
           tarball="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
-          curl -fsSL --retry 3 -o "$tarball" \
+          curl -fsSL --connect-timeout 10 --max-time 60 --retry 8 --retry-all-errors --retry-max-time 300 \
+            -o "$tarball" \
             "https://github.com/Nitjsefnie-OSC/actionlint/releases/download/v${ACTIONLINT_VERSION}/${tarball}"
           echo "${ACTIONLINT_SHA256}  ${tarball}" | sha256sum -c -
           tar -xzf "$tarball" actionlint

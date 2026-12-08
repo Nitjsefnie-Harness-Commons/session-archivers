@@ -19,7 +19,7 @@ so a dashboard reads all three the same way. That half lives in two modules:
   * `runtime.py` — the host. Logging, the lock, the retention predicate, the
                    local scratch sweeps.
   * `provider.py` — which model families a transcript names: zai (GLM),
-                   llama (a local llama.cpp server), claude (Anthropic) or
+                   local (a local inference server), claude (Anthropic) or
                    openrouter (OpenRouter's Anthropic-compatible endpoint).
 
 Those two were three identical copies until 1.1.0, which was correct while

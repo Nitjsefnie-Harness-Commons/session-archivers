@@ -306,17 +306,26 @@ def test_a_glm_model_classifies_as_zai(tmp):
     assert _PROVIDER.of_file(path) == ({"zai"}, set())
 
 
-def test_a_bonsai_model_classifies_as_llama(tmp):
+def test_a_bonsai_model_classifies_as_local(tmp):
     """bonsai-2-27b is what a llama.cpp server reports for that GGUF."""
     path = Path(tmp) / "s.jsonl"
     path.write_bytes(_jsonl_bytes(_assistant("bonsai-2-27b")))
-    assert _PROVIDER.of_file(path) == ({"llama"}, set())
+    assert _PROVIDER.of_file(path) == ({"local"}, set())
 
 
-def test_a_llama_model_classifies_as_llama(tmp):
+def test_a_local_prefixed_model_classifies_as_local(tmp):
+    """`local/<name>` has the shape of an OpenRouter slug and may carry a
+    `gen-` id; the prefix still decides."""
+    path = Path(tmp) / "s.jsonl"
+    path.write_bytes(_jsonl_bytes(_assistant("local/qwen4-35b-a3b"),
+                                  _assistant("Local/other", id="gen-1")))
+    assert _PROVIDER.of_file(path) == ({"local"}, set())
+
+
+def test_a_llama_model_classifies_as_local(tmp):
     path = Path(tmp) / "s.jsonl"
     path.write_bytes(_jsonl_bytes(_assistant("llama-3.3-70b")))
-    assert _PROVIDER.of_file(path) == ({"llama"}, set())
+    assert _PROVIDER.of_file(path) == ({"local"}, set())
 
 
 def test_a_claude_model_classifies_as_claude(tmp):
@@ -434,8 +443,8 @@ def test_a_path_shaped_model_id_is_not_an_openrouter_slug(tmp):
     loaded. A path is not a catalog slug: it keeps its needle family, or
     stays unknown, and never lands in the openrouter bucket."""
     for index, (model, expected) in enumerate((
-            ("/models/llama-3.3-70b.gguf", ({"llama"}, set())),
-            ("models/bonsai-2-27b.gguf", ({"llama"}, set())),
+            ("/models/llama-3.3-70b.gguf", ({"local"}, set())),
+            ("models/bonsai-2-27b.gguf", ({"local"}, set())),
             ("a/b/c", (set(), {"a/b/c"})))):
         path = Path(tmp) / f"path-{index}.jsonl"
         path.write_bytes(_jsonl_bytes(_assistant(model)))

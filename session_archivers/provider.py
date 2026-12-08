@@ -1,5 +1,5 @@
-"""Which model families wrote a transcript: zai (GLM), llama (a local
-llama.cpp server), claude (Anthropic) or openrouter (OpenRouter's
+"""Which model families wrote a transcript: zai (GLM), local (an inference
+server on our own hardware), claude (Anthropic) or openrouter (OpenRouter's
 Anthropic-compatible endpoint).
 
 The claude archiver walks one tree that mixes them — Claude Code sessions can
@@ -27,22 +27,27 @@ import json
 import re
 
 ZAI = 'zai'
-LLAMA = 'llama'
+LOCAL = 'local'
 CLAUDE = 'claude'
 OPENROUTER = 'openrouter'
 
 # A llama.cpp server reports whatever alias it was started with, so this names
 # the models actually served that way rather than the server: add a needle
 # when a new GGUF joins the lane. Unknown ids stay unclassified on purpose —
-# routing every unrecognised name to llama would carry a future Anthropic
+# routing every unrecognised name to local would carry a future Anthropic
 # model id there too.
 KNOWN_FAMILIES = (
     ('glm', ZAI),
-    ('bonsai', LLAMA),
-    ('llama', LLAMA),
+    ('bonsai', LOCAL),
+    ('llama', LOCAL),
     ('claude', CLAUDE),
     ('anthropic', CLAUDE),
 )
+
+# A local inference server that names its models `local/<name>` says so
+# itself. The id has the shape of an OpenRouter slug, so the prefix is
+# checked first.
+LOCAL_PREFIX = 'local/'
 
 # Claude Code's placeholder model id for messages it generated locally (an
 # interrupted turn, a hook reply). It says nothing about who served the
@@ -75,7 +80,7 @@ def is_openrouter_slug(model):
 
 
 def from_model(model):
-    """'zai', 'llama' or 'claude' when `model` names a known family, else
+    """'zai', 'local' or 'claude' when `model` names a known family, else
     None. An openrouter entry never reaches here: `of_file` decides it from
     the `gen-` message id or the catalog slug before any needle is
     consulted."""
@@ -94,7 +99,8 @@ def of_file(path):
     family named earns the transcript in its bucket. Only non-empty string
     models are collected; `<synthetic>` is skipped outright.
 
-    An entry whose `message.id` starts `gen-`, or whose model id is an
+    An entry whose model id starts `local/` is family local. Otherwise an
+    entry whose `message.id` starts `gen-`, or whose model id is an
     OpenRouter catalog slug, was served by OpenRouter: it is family
     openrouter, and its model id is neither needle-matched nor counted
     unknown.
@@ -123,6 +129,9 @@ def of_file(path):
                 if not isinstance(model, str) or not model:
                     continue
                 if model.lower() == SYNTHETIC_MODEL:
+                    continue
+                if model.lower().startswith(LOCAL_PREFIX):
+                    families.add(LOCAL)
                     continue
                 entry_id = message.get('id')
                 if ((isinstance(entry_id, str)

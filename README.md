@@ -9,11 +9,11 @@ rather than one parameterised routine. Each also has its own bucket:
 `R2_BUCKET_CLAUDE`, `R2_BUCKET_KIMI` and `R2_BUCKET_CODEX` are separate
 destinations and nothing merges them. The Claude archiver splits its tree one
 step further: a Claude Code session can be powered by GLM (served through a
-z.ai endpoint), by a GGUF served through a local llama.cpp server, or by a
+z.ai endpoint), by a model served from our own hardware, or by a
 model served through OpenRouter's Anthropic-compatible endpoint just as well
 as by Anthropic's models, and each session files under the bucket of the
 provider that actually ran it — `R2_BUCKET_CLAUDE`, `R2_BUCKET_ZAI`,
-`R2_BUCKET_LLAMA` or `R2_BUCKET_OPENROUTER`.
+`R2_BUCKET_LOCAL` or `R2_BUCKET_OPENROUTER`.
 
 What the three share is the *way* each one is written to — one key layout, one
 manifest format, one single-instance lock, one compression policy — so a
@@ -95,7 +95,7 @@ values are read at call time, so importing a module never demands them:
 | `R2_ACCOUNT_ID` | account that owns the bucket; falls back to `CLOUDFLARE_ACCOUNT_ID`, because it is the same account |
 | `R2_BUCKET_CLAUDE` / `R2_BUCKET_KIMI` / `R2_BUCKET_CODEX` | destination buckets, defaulting to `claude` / `kimi` / `codex` |
 | `R2_BUCKET_ZAI` | destination bucket for GLM transcripts the Claude archiver finds, defaulting to `zai` |
-| `R2_BUCKET_LLAMA` | destination bucket for transcripts served by a local llama.cpp server, defaulting to `llama` |
+| `R2_BUCKET_LOCAL` | destination bucket for transcripts served by an inference server on your own hardware (llama.cpp or any other), defaulting to `local`; `R2_BUCKET_LLAMA`, its earlier name, is read when this one is unset |
 | `R2_BUCKET_OPENROUTER` | destination bucket for transcripts served through OpenRouter's Anthropic-compatible endpoint, defaulting to `openrouter` |
 
 Resolution order: the environment, then `~/.agent-bundle/settings.local.json`,
@@ -106,14 +106,15 @@ required — the wheel stands on its own.
 A missing credential raises naming the exact key. A half-configured archiver
 that silently uploads nowhere is worse than one that refuses to start.
 
-### How a transcript is classified zai vs llama vs claude vs openrouter
+### How a transcript is classified zai vs local vs claude vs openrouter
 
 The archiver reads only what an assistant entry itself recorded — the
 `message.model` field of `type: "assistant"` lines — never body text, because
 a GLM session discussing "claude-opus-5" (or the reverse) is exactly what a
 substring scan misfiles. Every assistant entry is read, and the session files
 under the bucket of EVERY family it names, because a transcript that switched
-harnesses mid-stream names more than one. An entry served through
+harnesses mid-stream names more than one. An entry whose model id starts
+`local/` is a local one, whatever else it looks like. An entry served through
 OpenRouter's Anthropic-compatible endpoint is recognised by a `gen-`
 `message.id` or, since that endpoint also answers with `msg_` ids, by a model
 id shaped like an OpenRouter catalog slug (`vendor/model`, optionally
@@ -122,7 +123,7 @@ model text is never matched against the needles, and the entry is never
 counted unknown. A path-shaped id (a llama.cpp server started without an
 alias, `.gguf`, more than one `/`) is not a slug. Otherwise the model text
 matches the known needles
-(`glm` → zai, `bonsai`/`llama` → llama, `claude`/`anthropic` → claude).
+(`glm` → zai, `bonsai`/`llama` → local, `claude`/`anthropic` → claude).
 A transcript that names no known family — a session that never got a reply,
 say — is not archived anywhere: it is logged and left in place. A llama.cpp
 server reports whatever alias it was started with, so a new GGUF on that lane

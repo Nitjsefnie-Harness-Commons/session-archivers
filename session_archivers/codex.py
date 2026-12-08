@@ -33,21 +33,21 @@ fetches anything. So the archiver does the translation, as the Kimi one does
 for kimi-code:
 
   sessions/<md5(cwd)[:12]>/<thread_id>/wire.jsonl[.xz]
+  sessions/<md5(cwd)[:12]>/<thread_id>/rollouts/<rollout_id>/wire.jsonl[.xz]
   sessions/<md5(cwd)[:12]>/<thread_id>/subagents/<rollout_uuid>/wire.jsonl[.xz]
   sessions/<md5(cwd)[:12]>/project.json                       {"path": cwd}
 
-Both facts were measured over the 51 rollouts on this box:
+  * The ROOT rollout, rollout-<ts>-<id>.jsonl, is named by the thread id,
+    which Codex makes its session_id: <thread_id> keys it.
+  * Any other MAIN rollout, like a revert's (<thread-id>_<rollout-id>
+    in its name), shares that session_id: it is keyed under rollouts/.
+  * A SUBAGENT thread REUSES its parent's session_id (42 files on this box
+    share 2 thread ids), so it is keyed per file by the uuid in its name,
+    under subagents/, which gives ingest is_main.
 
-  * A MAIN thread has exactly one rollout file (9 files, 9 thread ids), so
-    <thread_id> is a unique key for it.
-  * A SUBAGENT thread REUSES its parent's session_id — 42 subagent files
-    share just 2 thread ids — so those must be keyed per file, by the uuid
-    in the filename. That is why they take the subagents/ leg, which also
-    gives ingest the is_main split it already looks for.
-
-Grouping a whole fork family under one <thread_id> is the point, not a
-side effect: usage_rollup is keyed by session_id, and those files are one
-logical session.
+Grouping a fork family under one <thread_id> is the point: those files are
+one logical session, usage_rollup is keyed by session_id, and ingest reads
+any wire.jsonl below it without subagents/ as its main file.
 
 Flags:
   --days N    retention threshold for the delete gate (default 3)
@@ -126,6 +126,12 @@ def rollout_thread_id(path):
     return rollout_uuid(head if len(head.split('-')) >= 5 else path)
 
 
+def rollout_id(path):
+    '''A revert's <rollout-id>, else rollout_uuid.'''
+    tail = Path(path).name.partition('_')[2]
+    return rollout_uuid(tail if len(tail.split('-')) >= 5 else path)
+
+
 def _zstd():
     '''Imported only for a .zst rollout, so a Python built without
     compression.zstd still archives every .jsonl one.'''
@@ -187,7 +193,8 @@ def rollout_key(path, meta):
         # A subagent thread shares its parent's session_id, so it is keyed
         # per file. This is also what gives ingest is_main=False.
         return f'{prefix}/subagents/{rollout_uuid(path)}/wire.jsonl'
-    return f'{prefix}/wire.jsonl'
+    own = rollout_id(path)
+    return f'{prefix}/wire.jsonl' if own == thread_id else f'{prefix}/rollouts/{own}/wire.jsonl'
 
 
 def _rollouts(root, pattern):

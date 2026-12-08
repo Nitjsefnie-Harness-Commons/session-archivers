@@ -56,18 +56,18 @@ def test_project_hash_tolerates_an_absent_cwd(tmp):
 
 # --- rollout uuid extraction -------------------------------------------------
 
-def test_rollout_uuid_and_thread_id_read_a_plain_a_reverted_and_an_odd_name(tmp):
-    t = "0195f2a1-b2c3-4d5e-8f90-1a2b3c4d5e6f"
-    revert = "_0195f2a1-0000-7000-8000-0000000000ff"
-    head = "rollout-2026-08-21T10-30-00-" + t
-    for name, frozen_key_leg, thread in (
-            (head + ".jsonl", t, t), (head + ".jsonl.zst", t, t),
-            (os.path.join("a_b", head + revert + ".jsonl"), t[-12:] + revert, t),
-            (head + revert + ".jsonl.zst", t[-12:] + revert, t),
-            ("x.jsonl", "x", "x"), ("1-2-3-4_5.jsonl", "1-2-3-4_5", "1-2-3-4_5"),
-            ("1-2-3-4-5_6.jsonl", "1-2-3-4-5_6", "1-2-3-4-5")):
-        assert (_CODEX.rollout_uuid(name),
-                _CODEX.rollout_thread_id(name)) == (frozen_key_leg, thread), name
+def test_rollout_uuid_thread_id_and_rollout_id_read_a_plain_a_reverted_and_an_odd_name(tmp):
+    t, r = "0195f2a1-b2c3-4d5e-8f90-1a2b3c4d5e6f", "0195f2a1-0000-7000-8000-0000000000ff"
+    head, revert = "rollout-2026-08-21T10-30-00-" + t, "_" + r
+    for name, frozen_key_leg, thread, own in (
+            (head + ".jsonl", t, t, t), (head + ".jsonl.zst", t, t, t),
+            (os.path.join("a_b", head + revert + ".jsonl"), t[-12:] + revert, t, r),
+            (head + revert + ".jsonl.zst", t[-12:] + revert, t, r), ("x.jsonl", "x", "x", "x"),
+            ("1-2-3-4_5.jsonl", "1-2-3-4_5", "1-2-3-4_5", "1-2-3-4_5"),
+            ("1-2-3-4-5_6.jsonl", "1-2-3-4-5_6", "1-2-3-4-5", "1-2-3-4-5_6"),
+            ("1-2-3-4-5_6-7-8-9.jsonl", "4-5_6-7-8-9", "1-2-3-4-5", "4-5_6-7-8-9")):
+        assert (_CODEX.rollout_uuid(name), _CODEX.rollout_thread_id(name),
+                _CODEX.rollout_id(name)) == (frozen_key_leg, thread, own), name
 
 
 # --- rollout key construction -----------------------------------------------
@@ -79,32 +79,17 @@ def _meta(**over):
 
 
 def test_rollout_key_places_a_main_rollout(tmp):
-    key = _CODEX.rollout_key("rollout-x.jsonl", _meta())
-
-    assert key == f"sessions/{_CODEX.project_hash('/home/u/proj')}/thread-1/wire.jsonl"
-
-
-def test_rollout_key_keys_a_subagent_per_file(tmp):
-    """A subagent shares its parent's session_id, so the key must not.
-
-    Two subagent rollouts of the same parent would otherwise land on the
-    same object and the second would overwrite the first.
-    """
-    name_a = "rollout-2026-01-01T00-00-00-aaaa-bbbb-cccc-dddd-eeee.jsonl"
-    name_b = "rollout-2026-01-01T00-00-00-1111-2222-3333-4444-5555.jsonl"
-    reverted_a = name_a.replace(".jsonl", "_9999-8888-7777-6666-0000.jsonl")
-
-    keys = {_CODEX.rollout_key(n, _meta(agent_path="/agents/x"))
-            for n in (name_a, name_b, reverted_a)}
-
-    assert len(keys) == 3 and all("/subagents/" in key for key in keys)
-
-
-def test_parent_thread_id_also_marks_a_subagent(tmp):
-    key = _CODEX.rollout_key("rollout-a-b-c-d-e.jsonl",
-                             _meta(parent_thread_id="thread-0"))
-
-    assert "/subagents/" in key
+    """The root rollout, named by its session_id, takes the thread's key; any
+    other main one its own. A subagent, by either marker, keeps its leg."""
+    t, r = "0195f2a1-b2c3-4d5e-8f90-1a2b3c4d5e6f", "0195f2a1-0000-7000-8000-0000000000ff"
+    prefix = f"sessions/{_CODEX.project_hash('/home/u/proj')}/{t}/"
+    for name, sub, leg in (
+            (t + ".jsonl", {}, ""), (t + ".jsonl.zst", {}, ""),
+            (f"{t}_{r}.jsonl", {}, f"rollouts/{r}/"), (r + ".jsonl", {}, f"rollouts/{r}/"),
+            (f"{t}_{r}.jsonl", {"agent_path": "/a"}, f"subagents/{t[-12:]}_{r}/"),
+            (r + ".jsonl", {"parent_thread_id": "p"}, f"subagents/{r}/")):
+        key = _CODEX.rollout_key("rollout-2026-08-21T10-30-00-" + name, _meta(session_id=t, **sub))
+        assert key == prefix + leg + "wire.jsonl", name
 
 
 def test_rollout_key_refuses_to_guess(tmp):

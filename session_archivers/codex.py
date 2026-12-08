@@ -19,7 +19,9 @@ Designed to run hourly via cron. Behaviour per run:
    is older than DAYS, unless a live Codex writer still holds its
    thread-writer lock or another rollout of its key is on disk. Never one
    in archived_sessions/: Codex unarchives a thread by moving its rollout
-   back, and fails once it is gone.
+   back, and fails once it is gone. A thread goes whole: a revert reads its
+   source rollout, so one rollout kept for any reason keeps every rollout
+   of its thread.
 5. Log a one-liner summary to ~/.codex/archive-codex-sessions.log.
 6. Prune ~/.codex/thread_history_1.sqlite: drop the rows of every thread
    whose rollout is no longer on disk (see prune_thread_history).
@@ -45,9 +47,9 @@ for kimi-code:
     share 2 thread ids), so it is keyed per file by the uuid in its name,
     under subagents/, which gives ingest is_main.
 
-Grouping a fork family under one <thread_id> is the point: those files are
-one logical session, usage_rollup is keyed by session_id, and ingest reads
-any wire.jsonl below it without subagents/ as its main file.
+<thread_id> groups a thread's reverts and subagents: one logical session,
+as usage_rollup is keyed by session_id, and ingest reads any wire.jsonl
+below it without subagents/ as its main file.
 
 Flags:
   --days N    retention threshold for the delete gate (default 3)
@@ -357,8 +359,8 @@ def _upload_markers(dest, projects):
     return uploaded, failed
 
 
-def _retire_local(path, key, dest, cutoff):
-    '''Delete a stale rollout the bucket holds, never the only copy. A .zst
+def _retirable(path, key, dest, cutoff):
+    '''True for a stale rollout the bucket holds, never the only copy. A .zst
     twin keeps it: gone, the twin would be stored over its newer bytes.'''
     twin = path.with_name(path.name + '.zst').exists()
     if not runtime.may_delete(
@@ -368,20 +370,34 @@ def _retire_local(path, key, dest, cutoff):
     if writer_lock_held(rollout_thread_id(path)):
         dest.log(f'  kept, a live writer still holds it: {path}')
         return False
-    if dest.dry_run:
-        dest.log(f'  DRY rm {path}')
-        return False
-    try:
-        path.unlink()
-        return True
-    except OSError as e:
-        dest.log(f'  rm failed: {path}: {e}')
-        return False
+    return True
+
+
+def _retire_threads(dest, ready, found):
+    '''Delete each retirable rollout whose thread's every rollout on disk is
+    retirable too: a revert reads its source rollout, so a thread goes whole.'''
+    threads, retirable = {}, set(ready)
+    for path in found:
+        threads.setdefault(rollout_thread_id(path), []).append(path)
+    deleted = 0
+    for path in ready:
+        other = next((p for p in threads[rollout_thread_id(path)] if p not in retirable), None)
+        if other is not None:
+            dest.log(f'  kept, another rollout of its thread is on disk ({other}): {path}')
+        elif dest.dry_run:
+            dest.log(f'  DRY rm {path}')
+        else:
+            try:
+                path.unlink()
+                deleted += 1
+            except OSError as e:
+                dest.log(f'  rm failed: {path}: {e}')
+    return deleted
 
 
 def _log_kept_shared(dest, paths, cutoff):
     '''Log each stale sessions/ rollout kept because its key has another
-    one; a fresh one is kept silently, as `_retire_local` keeps it.
+    one, which is a rollout of its thread; a fresh one is kept silently.
 
     Deleting the newest would leave an older one to be stored over it next
     run; deleting an older one would lose bytes the bucket never held.
@@ -393,13 +409,14 @@ def _log_kept_shared(dest, paths, cutoff):
 
 
 def archive_rollouts(dest, cutoff):
-    '''Upload the newest rollout of every key, then delete the sessions/ one
-    past the retention gate when it is its key's only rollout.'''
+    '''Upload the newest rollout of every key, then delete each sessions/ one
+    past the retention gate that is its key's only rollout, a thread whole.'''
     tally = Counter()
     projects = {}
     by_key = {}
+    found = find_rollouts()
 
-    for path in find_rollouts():
+    for path in found:
         try:
             meta = read_session_meta(path)
             key = rollout_key(path, meta)
@@ -420,6 +437,7 @@ def archive_rollouts(dest, cutoff):
         by_key.setdefault(key, []).append(
             (mtime, path.parent != ARCHIVED_SESSIONS_DIR, path))
 
+    ready = []
     for key, ranked in by_key.items():
         path = max(ranked)[2]
         try:
@@ -432,11 +450,12 @@ def archive_rollouts(dest, cutoff):
         if len(ranked) > 1:
             _log_kept_shared(dest, [p for *_, p in ranked], cutoff)
         elif (path.parent != ARCHIVED_SESSIONS_DIR
-                and _retire_local(path, key, dest, cutoff)):
-            tally['deleted'] += 1
+                and _retirable(path, key, dest, cutoff)):
+            ready.append(path)
 
+    deleted = _retire_threads(dest, ready, found)
     m_up, m_failed = _upload_markers(dest, projects)
-    return (tally['uploaded'] + m_up, tally['deleted'],
+    return (tally['uploaded'] + m_up, deleted,
             tally['failed'] + m_failed, tally['skipped'])
 
 

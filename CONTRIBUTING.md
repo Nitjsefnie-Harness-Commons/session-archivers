@@ -100,12 +100,11 @@ python3 .github/scripts/aggregate_gate.py --self-test
   cannot see `main` move after the last green run: that takes the ruleset
   requiring branches to be up to date, or something that runs the check
   again on every push to `main`, neither of which this repository's files set
-  up. A called leg reports as `<leg> / <job>`, such as `lint / pylint`, so
-  `tests`, `lint`, `types` and `codeql` keep a standalone pull-request run for
-  the bare names the ruleset requires until it requires `aggregate`; on their
-  own, `audit` runs on every push and pull request, daily and by dispatch, as
-  `Nitjsefnie-Actions/dependency-audit`'s Usage workflow does, and
-  `actionlint` only by dispatch. Each leg keys its concurrency group on
+  up. A called leg reports as `<leg> / <job>`, such as `lint / pylint`.
+  `tests`, `lint`, `types` and `codeql` run on a pull request only as legs;
+  `audit` also runs on its own, on every push and pull request, daily and by
+  dispatch, as `Nitjsefnie-Actions/dependency-audit`'s Usage workflow does,
+  and `actionlint` on its own only by dispatch. Each leg keys its concurrency group on
   `github.workflow`, so its called and standalone runs never cancel each
   other. A new gate workflow needs `workflow_call`, a leg in `ci-gate.yml`, an
   entry in that job's `needs` and one in the script's `LEGS`.
@@ -186,17 +185,16 @@ differences are kept, each for the reason named here.
 - **`ci-gate.yml` as one workflow of reusable legs.** `ci gate` also runs on
   every push to `main` and by dispatch, because `ratchet push` (a `workflow_run`
   on `ci gate`) and `tag` read that push run's result; its legs are reusable
-  workflows so that each reports as `<leg> / <job>`, the check names the
-  ruleset requires. That is why it needs `contents: read` at the top, a group
+  workflows so that each reports as `<leg> / <job>`, the check names `tag`
+  waits for. That is why it needs `contents: read` at the top, a group
   keyed on `github.run_id` outside a pull request, and a fold script rather than
   `discord-mailbox`'s single `ci-gate` job.
-- **Leaf workflow triggers and concurrency groups.** A leg's `pull_request`
-  trigger stays until the ruleset requires `aggregate` (the comment on that
-  trigger in each leg), and it has no `push` trigger of its own because
-  `ci gate` runs it on a push. Its group `<leg>-<ref>` outside `ci gate` and
-  `<leg>-called-<run id>` inside it keeps a called run from cancelling the
-  standalone run and leaves cancelling to the caller's group (the same
-  expression `Nitjsefnie-Actions/comment-ratchet`'s `audit.yml` uses).
+- **Leaf workflow triggers and concurrency groups.** A leg (`tests`, `lint`,
+  `types` or `codeql`) has no `pull_request` or `push` trigger of its own
+  because `ci gate` runs it on both. Its group `<leg>-<ref>` outside `ci gate`
+  (a dispatch, or `codeql`'s weekly run) and `<leg>-called-<run id>` inside it
+  keeps a called run from cancelling a standalone run and leaves cancelling to
+  the caller's group (the same expression `Nitjsefnie-Actions/comment-ratchet`'s `audit.yml` uses).
   `audit.yml` is `Nitjsefnie-Actions/dependency-audit`'s Usage workflow
   instead: it also runs on every push, and its standalone group on a push is
   `audit-<sha>`.

@@ -12,9 +12,6 @@ name: tests
 # would let the two disagree.
 
 on:
-  # Only for the required bare coverage and wheel checks (a ci gate leg
-  # reports `tests / coverage`); goes once the ruleset requires `aggregate`.
-  pull_request:
   workflow_call:
   workflow_dispatch:
 

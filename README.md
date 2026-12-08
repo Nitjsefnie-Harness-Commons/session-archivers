@@ -79,10 +79,11 @@ fresh log, so a log and its one older generation are all that is kept. A log
 that cannot be moved (another process holding it open on Windows, say) keeps
 growing as before.
 
-The Codex archiver files every rollout file of a thread under its own key,
-below the thread's `session_id`: the thread's root rollout, whose file name
-carries that same id, at `sessions/<hash>/<session_id>/wire.jsonl.xz`; a
-subagent's under `subagents/<id>/`; and any other, such as the new rollout a
+The Codex archiver files every rollout file under its own key, below its
+`session_id`: a thread's root rollout, whose file name carries that same id,
+at `sessions/<hash>/<session_id>/wire.jsonl.xz`; a subagent's, which carries
+its parent's `session_id`, under `subagents/<id>/`; and any other, such as the
+new rollout a
 revert writes beside the old one
 (`rollout-<timestamp>-<thread-id>_<rollout-id>.jsonl`, with the same
 `session_id` and `cwd`), under `rollouts/<rollout-id>/`. Each is stored with
@@ -105,7 +106,8 @@ on every run. A `.zst` that will not inflate, or that a Python built without
 `compression.zstd` cannot read, is kept, logged and counted as a failure. A
 thread is retired whole: a revert reads the rollout it was made from, so a
 rollout past the retention gate is deleted only together with every other
-rollout of its thread on disk, and while any of them is kept for any reason
+rollout of its thread (a subagent is a thread of its own) on disk, and while
+any of them is kept for any reason
 (still recent, not yet verified in the bucket, or one of the reasons above),
 all of them are; a stale one kept that way is logged as kept because another
 rollout of its thread is on disk.

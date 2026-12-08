@@ -307,8 +307,6 @@ def test_a_glm_model_classifies_as_zai(tmp):
 
 
 def test_bonsai_llama_and_local_prefixed_models_classify_as_local(tmp):
-    """bonsai-2-27b is what a llama.cpp server reports for that GGUF;
-    `local/<name>` has the shape of an OpenRouter slug."""
     for model in ("bonsai-2-27b", "llama-3.3-70b", "local/qwen4-35b-a3b"):
         path = Path(tmp) / "s.jsonl"
         path.write_bytes(_jsonl_bytes(_assistant(model)))

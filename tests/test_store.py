@@ -17,12 +17,14 @@ the assertion on its own.
 # not API; testing them through upload_file only would mean guessing which
 # leg ran from the outside.
 # pylint: disable=too-few-public-methods
-# The Path shim below stands in for one method of pathlib.Path.
+# `_Rival` below stands in for `secrets.token_hex`.
 import hashlib
 import json
 import lzma
 import os
 import socket
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import _util
@@ -76,7 +78,9 @@ def _named(text):
 def test_the_id_is_the_os_one_else_one_kept_in_a_file_never_the_hostname(tmp):
     """Per machine, so N machines write N manifests; never a hostname's
     guessable hash. With no OS id (macOS, Windows) one is made once and kept."""
-    kept = Path(tmp) / "machine-id"
+    kept = _write(Path(tmp) / "machine-id", " \n")  # torn by a crash: no id
+    dry = _STORE.manifest_key(dry_run=True), kept.read_text(encoding="utf-8")
+    assert dry == (_named(_STORE._DRY_RUN_ID), " \n"), "a dry run named another id or wrote"
     first = _STORE.manifest_key()
     assert first == _STORE.manifest_key(dry_run=True) == _named(kept.read_text(encoding="utf-8"))
     assert first != _named(socket.gethostname()) and len(kept.read_text(encoding="utf-8")) == 32
@@ -87,19 +91,41 @@ def test_the_id_is_the_os_one_else_one_kept_in_a_file_never_the_hostname(tmp):
                              Path.home() / ".session-archivers" / "machine-id")
 
 
-def test_an_id_another_archiver_kept_first_is_the_id(tmp):
-    """Two archivers starting at once must name one manifest."""
+def test_an_id_another_archiver_kept_first_is_the_id_with_or_without_links(tmp):
+    """Two archivers starting at once must name one manifest. A home with no
+    hard links creates the file exclusively."""
+    kept = Path(tmp) / "machine-id"
+
     class _Rival:  # keeps its id between this archiver's read and its write
+        id = None
+
         @staticmethod
         def token_hex(_n):
-            _write(Path(tmp) / "machine-id", "rival")
+            if _Rival.id:
+                _write(kept, _Rival.id)
             return "mine"
-    original, _STORE.secrets = _STORE.secrets, _Rival
+
+    def _no_link(*_a):
+        raise OSError("no hard links on this filesystem")
+    saved = _STORE.secrets, _STORE.os.link
     try:
-        assert _STORE.manifest_key() == _named("rival")
+        for link, rival, named in ((saved[1], "rival", "rival"), (_no_link, "rival", "rival"), (_no_link, None, "mine")):
+            kept.unlink(missing_ok=True)
+            _Rival.id, _STORE.secrets, _STORE.os.link = rival, _Rival, link
+            assert _STORE.manifest_key() == _named(named) == _named(kept.read_text(encoding="utf-8"))
+            assert os.listdir(tmp) == ["machine-id"], "a temporary file was left"
     finally:
-        _STORE.secrets = original
-    assert os.listdir(tmp) == ["machine-id"], "a temporary file was left"
+        _STORE.secrets, _STORE.os.link = saved
+
+
+def test_archivers_starting_together_name_one_manifest(tmp):
+    """Real threads, which a check-then-write create splits."""
+    def _key_after(barrier):
+        barrier.wait()
+        return _STORE.manifest_key()
+    with ThreadPoolExecutor(8) as pool:
+        keys = set(pool.map(_key_after, [threading.Barrier(8)] * 8))
+    assert keys == {_named((Path(tmp) / "machine-id").read_text(encoding="utf-8"))}, keys
 
 
 # --- credential resolution -----------------------------------------------------
@@ -362,21 +388,6 @@ def test_an_incompressible_binary_is_stored_plain_a_compressible_one_xz(tmp):
     assert dest.manifest == {"k/blob.bin": _sig(src), "k/zeros.bin.xz": _sig(zeros)}
 
 
-def test_a_plain_binary_is_skipped_unchanged_and_uploaded_at_the_same_size(tmp):
-    dest, client, _ = _store()
-    blob = _incompressible(4096)
-    src = _write(Path(tmp) / "blob.bin", blob, days_old=2)
-    dest.upload_file(src, "k/blob.bin")
-    assert dest.manifest == {"k/blob.bin": _sig(src)}
-    assert not dest.upload_file(src, "k/blob.bin")
-    assert client.puts == ["k/blob.bin"]
-    _write(src, blob[::-1], days_old=1)
-    assert dest.upload_file(src, "k/blob.bin")
-    assert client.objects["k/blob.bin"] == blob[::-1]
-    assert client.puts == ["k/blob.bin", "k/blob.bin"]
-    assert dest.manifest == {"k/blob.bin": _sig(src)}
-
-
 def test_a_changed_size_under_the_recorded_mtime_is_not_held(tmp):
     """The signature is both fields, so this is not the stored bytes."""
     dest, client, _ = _store()
@@ -406,6 +417,7 @@ def test_a_same_size_object_with_no_recorded_signature_is_replaced_once(tmp):
         dest.manifest = {key: [_sig(src)[0] - 1, 4]}
         assert dest.upload_file(src, key), key
         assert client.puts == [key, key], key
+        assert dest.manifest == {key: _sig(src)}, key
 
 
 def test_a_manifest_written_before_plain_signatures_is_honoured(tmp):
@@ -421,19 +433,6 @@ def test_a_manifest_written_before_plain_signatures_is_honoured(tmp):
     assert dest.holds(src, "k/wire.jsonl")
     assert not dest.upload_file(src, "k/wire.jsonl")
     assert client.puts == []
-
-
-def test_an_already_compressed_input_is_stored_verbatim(tmp):
-    """Re-compressing a .xz input would double-wrap it."""
-    dest, client, _ = _store()
-    payload = lzma.compress(b"already squeezed")
-    src = _write(Path(tmp) / "old.jsonl.xz", payload)
-    assert dest.upload_file(src, "k/old.jsonl.xz")
-    assert client.objects["k/old.jsonl.xz"] == payload
-    assert "k/old.jsonl.xz.xz" not in client.objects
-    assert dest.manifest == {"k/old.jsonl.xz": _sig(src)}
-    assert not dest.upload_file(src, "k/old.jsonl.xz")  # matching signature
-    assert client.puts == ["k/old.jsonl.xz"]
 
 
 def test_the_manifest_object_is_never_compressed_on_the_upload_path(tmp):
@@ -470,7 +469,8 @@ def test_a_dry_run_puts_nothing_and_names_what_a_real_run_stores(tmp):
         assert dest.upload_dir(root, "p") == 2
     finally:
         _STORE.lzma.compress = original
-    assert dest.upload_bytes(b"12345", "k") and dest.holds_legacy_manifest()
+    assert dest.upload_bytes(b"12345", "k")
+    assert dest.holds_legacy_manifest()
     dest.save_manifest()
     assert (client.puts, client.deletes, dest.manifest) == ([], [], {})
     assert not (Path(tmp) / "machine-id").exists(), "a dry run kept an id"

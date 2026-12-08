@@ -36,6 +36,7 @@ same way:
     manifests and never clobber each other.
 """
 
+import contextlib
 import hashlib
 import json
 import lzma
@@ -88,6 +89,23 @@ def _os_machine_id():
     return ''
 
 
+def _claimed(tmp, mid):
+    '''Publish `mid` as MACHINE_ID_FILE; False when the name is taken.'''
+    try:
+        # A link takes the name only while it is free, and names a file that
+        # is already whole; an exclusive open could be read still empty.
+        os.link(tmp, MACHINE_ID_FILE)
+    except FileExistsError:
+        return False
+    except OSError:  # no hard links on this filesystem
+        try:
+            with open(MACHINE_ID_FILE, 'x', encoding='utf-8') as fh:
+                fh.write(mid)
+        except FileExistsError:
+            return False
+    return True
+
+
 def _kept_id():
     '''A new random id, kept in MACHINE_ID_FILE; or the one another archiver
     kept there first, so two starting at once name one manifest.'''
@@ -97,14 +115,16 @@ def _kept_id():
     try:
         with os.fdopen(fd, 'w', encoding='utf-8') as fh:
             fh.write(mid)
-        # A link takes the name only while it is free, and names a file that
-        # is already whole; an exclusive open could be read still empty.
-        os.link(tmp, MACHINE_ID_FILE)
-    except FileExistsError:
-        mid = _read_id(MACHINE_ID_FILE)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if not _claimed(tmp, mid):
+            if theirs := _read_id(MACHINE_ID_FILE):
+                return theirs
+            os.replace(tmp, MACHINE_ID_FILE)  # empty is no id: a torn write
+        return mid
     finally:
-        os.unlink(tmp)
-    return mid
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
 
 
 def _hashed(mid):

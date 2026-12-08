@@ -194,7 +194,9 @@ jobs:
       - name: Refuse a workflow-name scope outside the ci type
         # The action fetches main itself and judges origin/main..HEAD.
         if: github.event_name == 'pull_request'
-        uses: Nitjsefnie-Actions/commit-scopes@645ca8f43b00199cebeed7a5d305b4224e902a60 # v1.0.0
+        uses: Nitjsefnie-Actions/commit-scopes@8de5cf8631e2cbb0069ebf840918c07ff5f05f74 # v1.1.0
+        with:
+          case-insensitive: 'true'
 
       - name: Self-test the patch coverage reporter
         run: python3 .github/scripts/diff_coverage.py --self-test

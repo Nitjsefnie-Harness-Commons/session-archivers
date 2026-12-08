@@ -90,8 +90,9 @@ records what that machine has stored; `<id>` is a truncated SHA-256 of the
 machine's own id. That is `/etc/machine-id` or `/var/lib/dbus/machine-id` where
 the OS keeps one, and otherwise a random id the first real run generates and
 keeps in `~/.session-archivers/machine-id` (a dry run writes none). Deleting
-that file gives the machine a new manifest, and every file still on disk
-uploads again. Earlier releases named the manifest of a machine with no OS id
+or emptying that file gives the machine a new manifest, every file still on
+disk uploads again, and the old manifest stays in the bucket; a file that
+cannot be read stops the run instead. Earlier releases named the manifest of a machine with no OS id
 by its hostname's hash instead; the first run since reads that one, so nothing
 uploads again, and deletes it once the manifest is saved under its new name.
 

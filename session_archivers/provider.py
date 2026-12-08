@@ -1,5 +1,5 @@
-"""Which model families wrote a transcript: zai (GLM), local (an inference
-server on our own hardware), claude (Anthropic) or openrouter (OpenRouter's
+"""Which model families wrote a transcript: zai (GLM), local (a local
+inference server), claude (Anthropic) or openrouter (OpenRouter's
 Anthropic-compatible endpoint).
 
 The claude archiver walks one tree that mixes them — Claude Code sessions can
@@ -44,9 +44,6 @@ KNOWN_FAMILIES = (
     ('anthropic', CLAUDE),
 )
 
-# A local inference server that names its models `local/<name>` says so
-# itself. The id has the shape of an OpenRouter slug, so the prefix is
-# checked first.
 LOCAL_PREFIX = 'local/'
 
 # Claude Code's placeholder model id for messages it generated locally (an
@@ -99,8 +96,7 @@ def of_file(path):
     family named earns the transcript in its bucket. Only non-empty string
     models are collected; `<synthetic>` is skipped outright.
 
-    An entry whose model id starts `local/` is family local. Otherwise an
-    entry whose `message.id` starts `gen-`, or whose model id is an
+    An entry whose `message.id` starts `gen-`, or whose model id is an
     OpenRouter catalog slug, was served by OpenRouter: it is family
     openrouter, and its model id is neither needle-matched nor counted
     unknown.

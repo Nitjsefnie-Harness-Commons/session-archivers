@@ -376,11 +376,10 @@ def _retirable(path, key, dest, cutoff):
 def _retire_threads(dest, ready, found):
     '''Delete each retirable rollout whose thread's every rollout on disk is
     retirable too: a revert reads its source rollout, so a thread goes whole.'''
-    threads, retirable = {}, set(ready)
+    threads, retirable, deleted = {}, set(ready), 0
     for path in found:
         threads.setdefault(rollout_thread_id(path), []).append(path)
-    deleted = 0
-    for path in ready:
+    for path in reversed(ready):  # newest name first; one whose rm fails keeps the older it reads
         other = next((p for p in threads[rollout_thread_id(path)] if p not in retirable), None)
         if other is not None:
             dest.log(f'  kept, another rollout of its thread is on disk ({other}): {path}')
@@ -392,6 +391,7 @@ def _retire_threads(dest, ready, found):
                 deleted += 1
             except OSError as e:
                 dest.log(f'  rm failed: {path}: {e}')
+                retirable.discard(path)
     return deleted
 
 

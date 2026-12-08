@@ -416,11 +416,10 @@ def main():
         up_hist, del_hist, fail_hist = archive_user_history(dest, cutoff)
         up_kc, del_kc, fail_kc = archive_kimi_code_sessions(dest, cutoff)
 
-        if not args.dry_run:
-            try:
-                dest.save_manifest()
-            except Exception as e:  # pylint: disable=broad-except
-                log(f'manifest save failed: {type(e).__name__}: {e}')
+        try:
+            dest.save_manifest()
+        except Exception as e:  # pylint: disable=broad-except
+            log(f'manifest save failed: {type(e).__name__}: {e}')
 
         n_up = up_sess + up_hist + up_kc
         n_del = del_sess + del_hist + del_kc

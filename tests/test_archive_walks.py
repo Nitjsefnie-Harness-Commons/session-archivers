@@ -38,6 +38,7 @@ _BUCKET = "test-bucket"
 _ZAI_BUCKET = "zai-bucket"
 _LOCAL_BUCKET = "local-bucket"
 _OPENROUTER_BUCKET = "openrouter-bucket"
+_LEGACY = f"manifests/{hashlib.sha256(socket.gethostname().encode()).hexdigest()[:16]}.json"
 
 
 class RoutingS3:  # pylint: disable=too-few-public-methods
@@ -467,27 +468,19 @@ def _claude_main(tmp, args, client, **attrs):
 
 
 def test_claude_main_archives_uploads_and_saves_the_manifest(tmp):
+    """Each archiver has its own R2_BUCKET_*; the stub refuses any other."""
     projects = Path(tmp) / "projects"
     body = _session_body(_claude_entries())
     _write(projects / "p" / "s1.jsonl", body)
-    client = _util.FakeS3(_BUCKET)
-    code, out = _claude_main(tmp, ["--days", "3"], client)
+    client = _util.FakeS3("claude-only")
+    code, out = _claude_main(tmp, ["--days", "3"], client, zai_client=_util.FakeS3("zai-only"),
+                             BUCKET="claude-only")
     assert code == 0
     assert "p/s1/s1.jsonl.xz" in client.objects
     saved = json.loads(client.objects[_STORE.manifest_key()])
     assert saved["p/s1/s1.jsonl.xz"][1] == len(body)
+    assert f"manifest {_STORE.manifest_key()}: 0 known stored objects" in out
     assert "done — uploaded=1 deleted=0 failures=0 skipped_unknown=0" in out
-
-
-def test_claude_main_uses_the_bucket_its_own_setting_names(tmp):
-    """Each archiver has its own R2_BUCKET_*; the stub refuses any other."""
-    projects = Path(tmp) / "projects"
-    _write(projects / "p" / "s.jsonl", _session_body(_claude_entries()))
-    client = _util.FakeS3("claude-only")
-    code, _ = _claude_main(tmp, [], client, zai_client=_util.FakeS3("zai-only"),
-                           BUCKET="claude-only")
-    assert code == 0
-    assert "p/s/s.jsonl.xz" in client.objects
 
 
 def test_claude_main_fails_the_run_on_a_failed_upload_not_a_manifest_save(tmp):
@@ -509,9 +502,10 @@ def test_claude_main_dry_run_writes_nothing_to_the_bucket(tmp):
     projects = Path(tmp) / "projects"
     _write(projects / "p" / "s3.jsonl", _session_body(_claude_entries()))
     client = _util.FakeS3(_BUCKET)
-    code, _ = _claude_main(tmp, ["--dry-run"], client)
+    code, out = _claude_main(tmp, ["--dry-run"], client)
     assert code == 0
     assert client.puts == [] and not (Path(tmp) / "machine-id").exists()
+    assert "DRY put manifest" in out and "DRY delete" not in out, "no legacy one to preview"
 
 
 def _glm_entries():
@@ -1102,7 +1096,8 @@ def test_codex_publishes_one_marker_per_project_not_per_rollout(tmp):
 
 
 def test_codex_main_archives_and_saves_the_manifest(tmp):
-    """Saved with nothing uploaded too while its hostname-named one waits to go."""
+    """Saved with nothing uploaded too while its hostname-named one waits to
+    go, never by an idle run."""
     sessions = Path(tmp) / "sessions"
     _rollout(sessions, "21", "1-2-3-4-5", {"session_id": "t", "cwd": "/proj"})
     client = _util.FakeS3(_BUCKET)
@@ -1112,10 +1107,12 @@ def test_codex_main_archives_and_saves_the_manifest(tmp):
     assert f"sessions/{_CODEX.project_hash('/proj')}/t/wire.jsonl.xz" in client.objects
     assert _STORE.manifest_key() in client.objects
     assert "uploaded=2 deleted=0 failed=0 skipped=0" in out
-    legacy = f"manifests/{hashlib.sha256(socket.gethostname().encode()).hexdigest()[:16]}.json"
-    client.objects[legacy] = b"{}"
-    out = _run_main(_CODEX, tmp, ["archive-codex-sessions"], client, SESSIONS_DIR=sessions)[1]
-    assert "uploaded=0 deleted=0" in out and legacy not in client.objects
+    for legacy, refused, writes in ((True, False, 1), (False, False, 0)):
+        client.objects.update({_LEGACY: b"{}"} if legacy else {})
+        client.fail_puts.update([_STORE.manifest_key()] if refused else [])
+        puts = len(client.puts)
+        code, out = _run_main(_CODEX, tmp, ["archive-codex-sessions"], client, SESSIONS_DIR=sessions)
+        assert (code, len(client.puts) - puts, _LEGACY in client.objects) == (0, writes, refused), legacy
 
 
 def test_codex_main_returns_one_when_an_upload_failed(tmp):
@@ -1846,6 +1843,7 @@ def test_kimi_main_archives_all_three_sources(tmp):
     assert "user-history/hash1.jsonl.xz" in client.objects
     assert "sessions/0123456789ab/ses_1/wire.jsonl.xz" in client.objects
     assert _STORE.manifest_key() in client.objects
+    assert f"manifest {_STORE.manifest_key()}: 0 known stored objects" in out
     assert "done — uploaded=9 deleted=0 failures=0" in out
 
 
@@ -1868,11 +1866,13 @@ def test_kimi_main_dry_run_writes_nothing_to_the_bucket(tmp):
     kc = Path(tmp) / "absent-kc"
     _write(kimi_dir / "user-history" / "hash1.jsonl", "{}\n")
     client = _util.FakeS3(_BUCKET)
+    client.objects[_LEGACY] = b"{}"
     code, out = _run_main(_KIMI, tmp, ["archive-kimi-sessions", "--dry-run"],
                           client, **_kimi_main_dirs(tmp, kimi_dir, kc))
     assert code == 0
-    assert client.puts == [] and not (Path(tmp) / "machine-id").exists()
+    assert (client.puts, client.deletes) == ([], []) and not (Path(tmp) / "machine-id").exists()
     assert "DRY upload" in out
+    assert f"  DRY delete legacy manifest {_LEGACY}" in out
 
 
 def test_every_main_exits_quietly_when_another_run_holds_the_lock(tmp):

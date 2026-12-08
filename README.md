@@ -152,6 +152,8 @@ server reports whatever alias it was started with, so a new GGUF on that lane
 means a new needle in `provider.KNOWN_FAMILIES`, never a catch-all.
 Classifications are memoised in `~/.claude/cleanup-sessions.providers.json`
 keyed by uuid and size, so an unchanged transcript is not re-read every run.
+A real run saves only the entries of the sessions it found on disk, so a
+deleted session's entry goes with it.
 
 ## Where this came from
 

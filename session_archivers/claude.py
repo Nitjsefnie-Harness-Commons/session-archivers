@@ -135,12 +135,14 @@ class _ProviderCache:
 
     `record` sizes with the PRE-scan stat, so a file that grows while being
     read records a size below its current one and the next run rescans —
-    the growth might contain the first assistant entry.
+    the growth might contain the first assistant entry. `save` keeps only
+    the sessions this run classified (`seen`), so a deleted one's entry goes.
     """
 
     def __init__(self, path):
         self.path = Path(path)
         self.entries = {}
+        self.seen = set()
         self.dirty = False
         try:
             loaded = json.loads(self.path.read_text(encoding='utf-8'))
@@ -171,10 +173,12 @@ class _ProviderCache:
         self.dirty = True
 
     def save(self, log, dry_run):
-        if dry_run or not self.dirty:
+        kept = {key: value for key, value in self.entries.items()
+                if key in self.seen}
+        if dry_run or (not self.dirty and len(kept) == len(self.entries)):
             return
         try:
-            body = json.dumps({'format': CACHE_FORMAT, 'entries': self.entries},
+            body = json.dumps({'format': CACHE_FORMAT, 'entries': kept},
                               separators=(',', ':'))
             self.path.write_text(body, encoding='utf-8')
         except OSError as e:
@@ -189,6 +193,7 @@ def _classify(cache, key, source):
     that vanished before it could be read, records no model — the caller
     skips such a session entirely.
     '''
+    cache.seen.add(key)
     if not source.is_file():
         source = provider.transcript_in(source)
         if source is None:

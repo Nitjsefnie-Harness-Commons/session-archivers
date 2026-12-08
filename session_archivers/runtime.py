@@ -125,23 +125,23 @@ UNVERIFIED = 'not verified in the bucket'
 
 
 def may_delete(path, cutoff, stores, log, *, age=None, files=(), trees=(),
-               kept=None):
+               kept_because=None):
     '''True when a walk may delete `path`: its age reference (`age`, else
     `path`) is older than `cutoff`, and every one of `stores` holds every
     `(file, key)` in `files` and `(dir, prefix)` in `trees` as they are now.
 
-    A fresh path is kept silently; a stale one kept is logged as
-    `  kept, <why>: <path>`, `why` being `kept`, the walk's own reason, else
-    UNVERIFIED.
+    A fresh or gone age reference keeps `path` silently; else a kept one is
+    logged as `  kept, <why>: <path>`, `why` being `kept_because`, the walk's
+    own reason, ahead of any store, else UNVERIFIED.
     '''
     if not is_old(path if age is None else age, cutoff):
         return False
-    if kept is None and all(
+    if not kept_because and all(
             all(store.holds(file, key) for file, key in files)
             and all(store.holds_dir(tree, prefix) for tree, prefix in trees)
             for store in stores):
         return True
-    log(f'  kept, {kept or UNVERIFIED}: {path}')
+    log(f'  kept, {kept_because or UNVERIFIED}: {path}')
     return False
 
 

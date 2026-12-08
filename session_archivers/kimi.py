@@ -274,7 +274,7 @@ def archive_kimi_code_sessions(dest, cutoff):
             if newest_wire is not None and runtime.may_delete(
                     session_dir, cutoff, (dest,), dest.log, age=newest_wire,
                     files=files, trees=trees,
-                    kept=runtime.UNVERIFIED if stray_wire else None):
+                    kept_because=runtime.UNVERIFIED if stray_wire else None):
                 if dest.dry_run:
                     dest.log(f'  DRY rmtree {session_dir}')
                 else:

@@ -349,8 +349,9 @@ def _retire_local(path, key, dest, cutoff):
     '''Delete a stale rollout the bucket holds, never the only copy. A .zst
     twin keeps it: gone, the twin would be stored over its newer bytes.'''
     twin = path.with_name(path.name + '.zst').exists()
-    if not runtime.may_delete(path, cutoff, (dest,), dest.log, files=[(path, key)],
-                              kept='its .zst twin is still on disk' if twin else None):
+    if not runtime.may_delete(
+            path, cutoff, (dest,), dest.log, files=[(path, key)],
+            kept_because='its .zst twin is still on disk' if twin else None):
         return False
     if writer_lock_held(rollout_uuid(path)):
         dest.log(f'  kept, a live writer still holds it: {path}')

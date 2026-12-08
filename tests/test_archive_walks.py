@@ -1705,7 +1705,7 @@ def test_kimi_ignores_loose_files_where_directories_should_be(tmp):
     assert client.objects == {}
 
 
-def test_kimi_code_deletes_a_stale_session_and_prunes_the_bucket(tmp):
+def test_kimi_code_deletes_a_session_only_when_every_wire_is_stale(tmp):
     """One fresh wire, main or subagent, keeps the session by age alone: no
     kept-unverified line."""
     for name, fresh in (("stale", None), ("live subagent", "agent-1"), ("live main", "main")):
@@ -1714,7 +1714,7 @@ def test_kimi_code_deletes_a_stale_session_and_prunes_the_bucket(tmp):
         if fresh:
             _age(sess / "agents" / fresh / "wire.jsonl", 0)
         dest, client, said = _dest()
-        assert _kc_walk(kc, dest, _cutoff()) == (len(_KC_KEYS), fresh is None, 0), name
+        assert _kc_walk(kc, dest, _cutoff()) == (len(_KC_KEYS), 0 if fresh else 1, 0), name
         assert sorted(client.objects) == sorted(key for _, key, _ in _KC_KEYS), name
         assert sess.parent.exists() is bool(fresh), name
         assert not any(_KEPT in line for line in said), (name, said)

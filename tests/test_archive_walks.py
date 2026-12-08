@@ -1010,10 +1010,10 @@ def test_codex_stores_each_keys_newest_rollout_and_deletes_none_of_two(tmp):
 
 
 def test_codex_deletes_a_stale_stored_rollout_but_never_an_archived_one(tmp):
-    """Codex unarchives a thread by moving its rollout back into sessions/. A .zst one is
-    stored as the JSONL it inflates to, under the .jsonl key. A dry run uploads nothing, but
-    counts what it would upload as stored, so its preview lists the deletion a real run makes.
-    A revert has its own key; a thread goes whole, and a fresh subagent's is a thread of its own."""
+    """Codex unarchives a thread by moving its rollout back into sessions/. A .zst one is stored as the
+    JSONL it inflates to, under the .jsonl key. A dry run uploads nothing, but counts what it would upload
+    as stored, so its preview lists the deletion a real run makes. A revert (<thread-id>_<rollout-id>) has
+    its own key; a thread goes whole; a subagent is a thread of its own."""
     meta, prefix = {"session_id": "1-2-3-4-5", "cwd": "/proj"}, f"sessions/{_CODEX.project_hash('/proj')}/1-2-3-4-5/"
     for zst, sessions in ((False, Path(tmp) / "jsonl" / "sessions"), (True, Path(tmp) / "zst" / "sessions")):
         paths = [_rollout(sessions, "21", "1-2-3-4-5" + tail, meta, 10, zst, n) for n, tail in enumerate(("", "_6-6-6-6-6"))]

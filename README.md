@@ -83,15 +83,14 @@ The Codex archiver files every rollout file under its own key, below its
 `session_id`: a thread's root rollout, whose file name carries that same id,
 at `sessions/<hash>/<session_id>/wire.jsonl.xz`; a subagent's, which carries
 its parent's `session_id`, under `subagents/<id>/`; and any other, such as the
-new rollout a
-revert writes beside the old one
+new rollout a revert writes beside the old one
 (`rollout-<timestamp>-<thread-id>_<rollout-id>.jsonl`, with the same
 `session_id` and `cwd`), under `rollouts/<rollout-id>/`. Each is stored with
 its own records. The archiver keeps a rollout whose thread-writer lock a live
-Codex process still holds, however old it is.
-It archives `~/.codex/archived_sessions/` too, filing each rollout there under
-the key it would have in `sessions/`, and never deletes one there, whatever its
-age: Codex unarchives a thread by moving its rollout back into `sessions/`. A
+Codex process still holds, however old it is. It archives
+`~/.codex/archived_sessions/` too, filing each rollout there under the key it
+would have in `sessions/`, and never deletes one there, whatever its age:
+Codex unarchives a thread by moving its rollout back into `sessions/`. A
 rollout Codex has compressed to `.jsonl.zst` is stored as the JSONL it
 inflates to, under the key its `.jsonl` form has, so a thread already archived
 is not stored twice. Where a `.jsonl` and its `.jsonl.zst` are both in one
@@ -107,19 +106,17 @@ on every run. A `.zst` that will not inflate, or that a Python built without
 thread is retired whole: a revert reads the rollout it was made from, so a
 rollout past the retention gate is deleted only together with every other
 rollout of its thread (a subagent is a thread of its own) on disk, and while
-any of them is kept for any reason
-(still recent, not yet verified in the bucket, or one of the reasons above),
-all of them are; a stale one kept that way is logged as kept because another
-rollout of its thread is on disk.
-After the rollout pass it also prunes
-`~/.codex/thread_history_1.sqlite`, Codex's rebuildable projection of the
-rollouts. Codex cannot read a thread's rows there once the rollout is gone,
-and nothing else deletes them. The prune keeps every thread that has a rollout
-under `sessions/` or `archived_sessions/`, plus every thread whose writer lock
-is held (lock probing is POSIX-only; on Windows the rollout alone decides). It
-refuses to run when `sessions/` is missing or cannot be listed, and skips the
-run when a Codex writer holds the database for more than 30 seconds. Neither
-case changes the exit code.
+any of them is kept for any reason (still recent, not yet verified in the
+bucket, or one of the reasons above), all of them are; a stale one kept that
+way is logged as kept because another rollout of its thread is on disk. After
+the rollout pass it also prunes `~/.codex/thread_history_1.sqlite`, Codex's
+rebuildable projection of the rollouts. Codex cannot read a thread's rows
+there once the rollout is gone, and nothing else deletes them. The prune keeps
+every thread that has a rollout under `sessions/` or `archived_sessions/`, plus
+every thread whose writer lock is held (lock probing is POSIX-only; on Windows
+the rollout alone decides). It refuses to run when `sessions/` is missing or
+cannot be listed, and skips the run when a Codex writer holds the database for
+more than 30 seconds. Neither case changes the exit code.
 
 Each bucket holds one manifest per machine, `manifests/<id>.json`, which
 records what that machine has stored; `<id>` is a truncated SHA-256 of the

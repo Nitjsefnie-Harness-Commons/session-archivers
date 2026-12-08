@@ -200,7 +200,12 @@ differences are kept, each for the reason named here.
   cron (`'41 5 * * *'`) is one of the several the repositories use and no
   value is shared by all of them. The gitleaks download keeps the longer retry
   budget (`--retry 8 --retry-all-errors --retry-max-time 300`) beside
-  `--connect-timeout 10 --max-time 60`.
+  `--connect-timeout 10 --max-time 60`. The scan stays inline rather than
+  `Nitjsefnie-Actions/secret-scan` v1.2.0, which also takes its config from
+  the trusted commit and writes `* diff`: its canary is a plain-text token
+  scanned with `gitleaks dir`, while the canary step here commits a
+  NUL-bearing file marked `binary` and runs the history scan's own script on
+  it, which is the route that attribute closes.
 
 ## A new file is invisible until you name it
 

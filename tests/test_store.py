@@ -92,8 +92,7 @@ def test_the_id_is_the_os_one_else_one_kept_in_a_file_never_the_hostname(tmp):
 
 
 def test_an_id_another_archiver_kept_first_is_the_id_with_or_without_links(tmp):
-    """Two archivers starting at once must name one manifest. A home with no
-    hard links creates the file exclusively."""
+    """Two archivers starting at once, with or without hard links, name one manifest."""
     kept = Path(tmp) / "machine-id"
 
     class _Rival:  # keeps its id between this archiver's read and its write
@@ -109,7 +108,8 @@ def test_an_id_another_archiver_kept_first_is_the_id_with_or_without_links(tmp):
         raise OSError("no hard links on this filesystem")
     saved = _STORE.secrets, _STORE.os.link
     try:
-        for link, rival, named in ((saved[1], "rival", "rival"), (_no_link, "rival", "rival"), (_no_link, None, "mine")):
+        for link, rival, named in ((saved[1], "rival", "rival"), (_no_link, "rival", "rival"),
+                                   (_no_link, None, "mine")):
             kept.unlink(missing_ok=True)
             _Rival.id, _STORE.secrets, _STORE.os.link = rival, _Rival, link
             assert _STORE.manifest_key() == _named(named) == _named(kept.read_text(encoding="utf-8"))
@@ -119,13 +119,15 @@ def test_an_id_another_archiver_kept_first_is_the_id_with_or_without_links(tmp):
 
 
 def test_archivers_starting_together_name_one_manifest(tmp):
-    """Real threads, which a check-then-write create splits."""
+    """Real threads: a check-then-write create splits about half the rounds."""
     def _key_after(barrier):
         barrier.wait()
         return _STORE.manifest_key()
-    with ThreadPoolExecutor(8) as pool:
-        keys = set(pool.map(_key_after, [threading.Barrier(8)] * 8))
-    assert keys == {_named((Path(tmp) / "machine-id").read_text(encoding="utf-8"))}, keys
+    for _ in range(12):
+        (Path(tmp) / "machine-id").unlink(missing_ok=True)
+        with ThreadPoolExecutor(8) as pool:
+            keys = set(pool.map(_key_after, [threading.Barrier(8)] * 8))
+        assert keys == {_named((Path(tmp) / "machine-id").read_text(encoding="utf-8"))}, keys
 
 
 # --- credential resolution -----------------------------------------------------
@@ -325,6 +327,8 @@ def test_holds_needs_the_object_and_the_signature_of_the_current_bytes(tmp):
     assert not dest.holds(plain, "a/plain.bin"), "signature, no object"
     dest.remote = {"a/plain.bin": 4}
     assert dest.holds(plain, "a/plain.bin")
+    dest.manifest = {"a/plain.bin": [_sig(plain)[0], 5]}
+    assert not dest.holds(plain, "a/plain.bin"), "same mtime, another size: both fields count"
     plain.unlink()
     assert not dest.holds(plain, "a/plain.bin"), "vanished"
 
@@ -386,20 +390,6 @@ def test_an_incompressible_binary_is_stored_plain_a_compressible_one_xz(tmp):
     assert dest.remote["k/blob.bin"] == len(blob)
     assert lzma.decompress(client.objects["k/zeros.bin.xz"]) == b"\0" * 8192
     assert dest.manifest == {"k/blob.bin": _sig(src), "k/zeros.bin.xz": _sig(zeros)}
-
-
-def test_a_changed_size_under_the_recorded_mtime_is_not_held(tmp):
-    """The signature is both fields, so this is not the stored bytes."""
-    dest, client, _ = _store()
-    src = _write(Path(tmp) / "wire.jsonl", "x\n" * 100, days_old=2)
-    stat = src.stat()
-    assert dest.upload_file(src, "k/wire.jsonl")
-    src.write_bytes(b"y\n" * 50)
-    os.utime(src, ns=(stat.st_atime_ns, stat.st_mtime_ns))
-    assert src.stat().st_mtime_ns == stat.st_mtime_ns
-    assert not dest.holds(src, "k/wire.jsonl")
-    assert dest.upload_file(src, "k/wire.jsonl")
-    assert lzma.decompress(client.objects["k/wire.jsonl.xz"]) == b"y\n" * 50
 
 
 def test_a_same_size_object_with_no_recorded_signature_is_replaced_once(tmp):

@@ -104,10 +104,11 @@ python3 .github/scripts/aggregate_gate.py --self-test
   `tests`, `lint`, `types` and `codeql` run on a pull request only as legs;
   `audit` also runs on its own, on every push and pull request, daily and by
   dispatch, as `Nitjsefnie-Actions/dependency-audit`'s Usage workflow does,
-  and `actionlint` on its own only by dispatch. Each leg keys its concurrency group on
-  `github.workflow`, so its called and standalone runs never cancel each
-  other. A new gate workflow needs `workflow_call`, a leg in `ci-gate.yml`, an
-  entry in that job's `needs` and one in the script's `LEGS`.
+  and `actionlint` on its own only by dispatch. Each leg keys its concurrency
+  group on `github.workflow`, so its called and standalone runs never cancel
+  each other. A new gate workflow needs `workflow_call`, a leg in
+  `ci-gate.yml`, an entry in that job's `needs` and one in the script's
+  `LEGS`.
 - `git ls-files` sees only tracked files, so stage a new module before running
   pylint and pycodestyle: an untracked one is checked by nobody. (`git ls-files
   -co --exclude-standard` includes untracked files that are not ignored.)
@@ -194,7 +195,8 @@ differences are kept, each for the reason named here.
   because `ci gate` runs it on both. Its group `<leg>-<ref>` outside `ci gate`
   (a dispatch, or `codeql`'s weekly run) and `<leg>-called-<run id>` inside it
   keeps a called run from cancelling a standalone run and leaves cancelling to
-  the caller's group (the same expression `Nitjsefnie-Actions/comment-ratchet`'s `audit.yml` uses).
+  the caller's group (the same expression
+  `Nitjsefnie-Actions/comment-ratchet`'s `audit.yml` uses).
   `audit.yml` is `Nitjsefnie-Actions/dependency-audit`'s Usage workflow
   instead: it also runs on every push, and its standalone group on a push is
   `audit-<sha>`.

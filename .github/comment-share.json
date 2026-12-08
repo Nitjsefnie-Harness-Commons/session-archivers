@@ -4,8 +4,8 @@
     1476
   ],
   ".github/workflows/actionlint.yml": [
-    2038,
-    3276
+    2036,
+    3337
   ],
   ".github/workflows/audit.yml": [
     1333,
@@ -32,8 +32,8 @@
     5680
   ],
   ".github/workflows/tests.yml": [
-    2664,
-    5682
+    2661,
+    6424
   ],
   ".github/workflows/types.yml": [
     688,

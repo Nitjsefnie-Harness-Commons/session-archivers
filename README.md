@@ -106,7 +106,7 @@ values are read at call time, so importing a module never demands them:
 | `R2_ACCESS_KEY_ID` | R2 API token access key |
 | `R2_SECRET_ACCESS_KEY` | R2 API token secret |
 | `R2_ACCOUNT_ID` | account that owns the bucket; falls back to `CLOUDFLARE_ACCOUNT_ID`, because it is the same account |
-| `R2_JURISDICTION` | optional; the R2 jurisdiction (`eu`, `fedramp`, …) the buckets were created under, selecting the jurisdiction endpoint; unset uses the default endpoint |
+| `R2_JURISDICTION` | optional; the R2 jurisdiction (`eu`, `fedramp`, …) the buckets were created under, selecting the jurisdiction endpoint for every destination bucket, so all of them must share it; unset uses the default endpoint. Leave it unset when `R2_ACCOUNT_ID` already ends in the jurisdiction (`<account>.eu`), since both together give `<account>.eu.eu` |
 | `R2_BUCKET_CLAUDE` / `R2_BUCKET_KIMI` / `R2_BUCKET_CODEX` | destination buckets, defaulting to `claude` / `kimi` / `codex` |
 | `R2_BUCKET_ZAI` | destination bucket for GLM transcripts the Claude archiver finds, defaulting to `zai` |
 | `R2_BUCKET_LOCAL` | destination bucket for transcripts served by an inference server on your own hardware (llama.cpp or any other), defaulting to `local`; `R2_BUCKET_LLAMA`, its earlier name, is read when this one is unset |

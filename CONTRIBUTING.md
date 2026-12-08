@@ -118,13 +118,12 @@ python3 .github/scripts/aggregate_gate.py --self-test
   `queue: max` and `ci-gate.yml` calls its legs as `$/.github/workflows/...`,
   both of which the stock build rejects. Run `actionlint
   .github/workflows/*.yml` with that build.
-- The `secrets` workflow runs gitleaks 8.30.1 over the full history
-  (`gitleaks detect --verbose --redact`). It ignores a `gitleaks:allow` comment
-  and every diff attribute set in the tree, and reads `.gitleaks.toml` and
-  `.gitleaksignore` only from the trusted commit: the pull request's base, the
-  previous tip of `main` on a push, the tip of `main` on a schedule or
-  dispatch, whichever branch the dispatch scans (default rules and no ignore
-  list when that read fails). An allowlist or ignore entry therefore takes
+- The `secrets` workflow runs `Nitjsefnie-Actions/secret-scan` v1.3.0:
+  gitleaks 8.30.1 over the whole git history and the checked-out working tree,
+  with no file exempt by its path alone. It reads `.gitleaks.toml` and
+  `.gitleaksignore` from the commit the change is judged against: the pull
+  request's base, the previous tip of `main` on a push, otherwise the default
+  branch's tip. An allowlist or ignore entry therefore takes
   effect only once the trusted commit carries it: the pull request that adds
   it and the push that lands it on `main` (whose previous tip lacks it) are
   both scanned without it, so a finding it suppresses still fails both. No
@@ -205,14 +204,8 @@ differences are kept, each for the reason named here.
   repository ships no `.gitleaks.toml` that a change could use to exempt its
   own finding; the default rules apply when the trusted commit has none. The
   cron (`'41 5 * * *'`) is one of the several the repositories use and no
-  value is shared by all of them. The gitleaks download keeps the longer retry
-  budget (`--retry 8 --retry-all-errors --retry-max-time 300`) beside
-  `--connect-timeout 10 --max-time 60`. The scan stays inline rather than
-  `Nitjsefnie-Actions/secret-scan` v1.2.0, which also takes its config from
-  the trusted commit and writes `* diff`: its canary is a plain-text token
-  scanned with `gitleaks dir`, while the canary step here commits a
-  NUL-bearing file marked `binary` and runs the history scan's own script on
-  it, which is the route that attribute closes.
+  value is shared by all of them. The job is `Nitjsefnie-Actions/secret-scan`'s
+  Usage block.
 
 ## A new file is invisible until you name it
 

@@ -972,13 +972,14 @@ def test_codex_finds_what_archived_sessions_holds_without_a_sessions_dir(tmp):
 
 
 def test_codex_stores_each_keys_newest_rollout_and_deletes_none_of_two(tmp):
-    """Two rollouts of one key: Codex reads a .jsonl before its .zst twin, and so
-    does the walk; else (a move to archived_sessions/ that stopped part way, a copy
-    in a second date dir) the bucket holds the newest, larger or not, the sessions/
-    one on an mtime tie. Neither goes while both exist; a stale `sessions/` one logs why. One
-    marker per project; a subagent's uuid keys it, not the parent's session_id. Headless: skipped."""
+    """Two rollouts of one key: Codex reads a .jsonl before its .zst twin, and so does the walk; else (a
+    move to archived_sessions/ that stopped part way, a copy in a second date dir) the bucket holds the
+    newest, larger or not, the sessions/ one on an mtime tie. Neither goes while both exist; a stale
+    `sessions/` one logs why. A key's copies, like a headless rollout (skipped), keep the stale rest of
+    their thread. One marker per project; a subagent's uuid keys it, not the parent's session_id."""
     sessions, archived = Path(tmp) / "sessions", Path(tmp) / "archived_sessions"
-    _write(sessions / "rollout-x.jsonl", '{"type": "event_msg"}\n')
+    headless = _write(sessions / "rollout-9-9-9-9-9_0-0-0-0-0.jsonl", '{"type": "event_msg"}\n')
+    rev7, root9 = (_rollout(sessions, "21", u, {"session_id": u[:9], "cwd": "/p"}, 10) for u in ("7-7-7-7-7_9-9-9-9-9", "9-9-9-9-9"))
     phash, rows = _CODEX.project_hash("/p"), {}
     # Rows (subagent of row 3, stored rollout, the other): twins, the issue's tie, the
     # newer moved, a newer .zst either side, two date dirs, a fresh tied subagent. A
@@ -999,8 +1000,8 @@ def test_codex_stores_each_keys_newest_rollout_and_deletes_none_of_two(tmp):
             os.utime(paths[1], ns=(paths[0].stat().st_atime_ns, paths[0].stat().st_mtime_ns))
         rows[f"sessions/{phash}/{thread}/" + f"subagents/{uuid}/" * sub + "wire.jsonl.xz"] = paths
     dest, client, said = _dest()
-    assert [_codex_walk(sessions, dest, _cutoff()) for _ in "12"] == [(9, 0, 0, 1), (0, 0, 0, 1)]
-    assert len(client.puts) == 9
+    assert [_codex_walk(sessions, dest, _cutoff()) for _ in "12"] == [(11, 0, 0, 1), (0, 0, 0, 1)]
+    assert len(client.puts) == 11
     assert [k for k in client.objects if k.endswith("project.json")] == [f"sessions/{phash}/project.json"]
     assert json.loads(client.objects[f"sessions/{phash}/project.json"]) == {"path": "/p"}
     for wire, (stored, other) in rows.items():
@@ -1008,11 +1009,12 @@ def test_codex_stores_each_keys_newest_rollout_and_deletes_none_of_two(tmp):
         body = stored.read_bytes()
         assert lzma.decompress(client.objects[wire]) == (
             zstd.decompress(body) if stored.suffix == ".zst" else body), wire
-    (twin, _), _, (kept, other), (newer, older), *_, (young, _) = rows.values()
+    (twin, _), _, (kept, other), (newer, older), *_, (copy7, _), (young, _) = rows.values()
     shared = "  kept, another rollout of its thread is on disk ({}): {}".format
-    assert [line for line in said if any(p.name in line for p in (twin, kept, older, young))
+    assert [line for line in said if any(p.name in line for p in (twin, kept, older, young, rev7, root9))
             and " on disk" in line] == [shared(other, kept), shared(newer, older),
-                                        f"  kept, its .zst twin is still on disk: {twin}"] * 2, said
+                                        f"  kept, its .zst twin is still on disk: {twin}",
+                                        shared(headless, root9), shared(copy7, rev7)] * 2, said
 
 
 def test_codex_deletes_a_stale_stored_rollout_but_never_an_archived_one(tmp):

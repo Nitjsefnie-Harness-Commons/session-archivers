@@ -11,6 +11,7 @@ directory the runner supplies.
 import os
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import _util
 
@@ -143,47 +144,48 @@ def test_the_lockfile_is_never_empty(tmp):
         handle.close()
 
 
-# --- the retention predicate --------------------------------------------------
+# --- the retention predicate and the local-delete decision --------------------
 
-def test_is_old_is_true_only_past_the_cutoff(tmp):
-    path = _write(Path(tmp) / "f.txt")
-    now = time.time()
-    _age(path, 10)
-    assert _RUNTIME.is_old(path, now - 3 * 86400)
-    assert not _RUNTIME.is_old(path, now - 30 * 86400)
+def _holding(*held):
+    """A store holding exactly the (file, key) and (dir, prefix) pairs given."""
+    return SimpleNamespace(holds=lambda *pair: pair in held,
+                           holds_dir=lambda *pair: pair in held)
 
 
-def test_is_old_says_no_for_a_missing_path(tmp):
-    """A path that vanished mid-walk is not old -- returning True would send
-    the caller on to unlink something it never saw."""
-    assert not _RUNTIME.is_old(Path(tmp) / "gone.txt", time.time())
-
-
-def test_a_kept_path_is_logged_as_not_verified_in_the_bucket(tmp):
-    """The one line every archiver logs for a stale path it left in place."""
-    said = []
-    _RUNTIME.log_kept_unverified(said.append, Path(tmp) / "wire.jsonl")
-    assert said == [f"  kept, not verified in the bucket: "
-                    f"{Path(tmp) / 'wire.jsonl'}"]
+def test_may_delete_needs_a_stale_age_reference_and_every_store_holding_it_all(tmp):
+    """Each row differs from a deletable one in one limb. A stale path kept is
+    logged with the walk's own reason, else as not verified when a store lacks
+    any of it; a fresh or vanished age reference keeps it silently."""
+    session = Path(tmp)
+    wire, fresh = _write(session / "wire.jsonl", days_old=10), _write(session / "fresh.jsonl")
+    file, tree = (wire, "k/wire.jsonl"), (session / "blobs", "k/blobs")
+    both, twin, unverified = _holding(file, tree), "its .zst twin is still on disk", "not verified in the bucket"
+    for row, path, age, stores, kept, deleted, logged in (
+            ("deletable", session, wire, [both, both], None, True, None),
+            ("its own age when it names none", wire, None, [both], None, True, None),
+            ("fresh age reference", session, fresh, [both], None, False, None),
+            ("vanished age reference", session, session / "gone", [both], None, False, None),
+            ("a file not held", session, wire, [_holding(tree)], None, False, unverified),
+            ("a tree not held", session, wire, [_holding(file)], None, False, unverified),
+            ("one of two stores not held", session, wire, [both, _holding()], None, False, unverified),
+            ("a reason of the walk's own", session, wire, [both], twin, False, twin)):
+        said = []
+        assert _RUNTIME.may_delete(path, time.time() - 3 * 86400, iter(stores), said.append, age=age,
+                                   files=[file], trees=[tree], kept=kept) is deleted, row
+        assert said == ([] if logged is None else [f"  kept, {logged}: {path}"]), (row, said)
 
 
 # --- the local sweeps ---------------------------------------------------------
 
-def test_sweep_files_removes_only_what_is_past_the_cutoff(tmp):
+def test_sweep_files_removes_only_the_stale_files_directly_under_it(tmp):
+    """It sweeps files; a directory here is somebody else's business."""
     root = Path(tmp) / "debug"
     stale = _write(root / "old.log", days_old=10)
     fresh = _write(root / "new.log")
-    _RUNTIME.sweep_files(root, time.time() - 3 * 86400, False, print)
-    assert not stale.exists()
-    assert fresh.exists()
-
-
-def test_sweep_files_leaves_subdirectories_alone(tmp):
-    """It sweeps files; a directory here is somebody else's business."""
-    root = Path(tmp) / "debug"
     nested = _write(root / "sub" / "keep.log", days_old=10)
     _RUNTIME.sweep_files(root, time.time() - 3 * 86400, False, print)
-    assert nested.exists()
+    assert not stale.exists()
+    assert fresh.exists() and nested.exists()
 
 
 def test_sweep_files_dry_run_only_reports(tmp):
@@ -195,23 +197,17 @@ def test_sweep_files_dry_run_only_reports(tmp):
     assert said == [f"  DRY rm {stale}"]
 
 
-def test_sweep_dirs_removes_stale_directories_whole(tmp):
+def test_sweep_dirs_removes_stale_directories_whole_and_no_loose_file(tmp):
     root = Path(tmp) / "file-history"
     stale = root / "session-1"
     _write(stale / "a.txt")
     _age(stale, 10)
     fresh = root / "session-2"
     _write(fresh / "a.txt")
-    _RUNTIME.sweep_dirs(root, time.time() - 3 * 86400, False, print)
-    assert not stale.exists()
-    assert fresh.exists()
-
-
-def test_sweep_dirs_leaves_loose_files_alone(tmp):
-    root = Path(tmp) / "file-history"
     loose = _write(root / "stray.txt", days_old=10)
     _RUNTIME.sweep_dirs(root, time.time() - 3 * 86400, False, print)
-    assert loose.exists()
+    assert not stale.exists()
+    assert fresh.exists() and loose.exists()
 
 
 def test_sweep_dirs_dry_run_only_reports(tmp):

@@ -23,7 +23,7 @@ instead of three copies of itself:
 | Module | What it owns |
 | --- | --- |
 | `store.py` | The destination. Compression policy, per-machine manifest, bucket inventory, the upload forms. Takes the bucket name as an argument. |
-| `runtime.py` | The host. Logging, the single-instance lock, the retention predicate, the local scratch sweeps. |
+| `runtime.py` | The host. Logging, the single-instance lock, the retention predicate, the one local-delete decision every walk makes through it, the local scratch sweeps. |
 | `claude.py` / `kimi.py` / `codex.py` | One tree walk each, and the keys it files things under. |
 
 The copies were the right call while these were standalone scripts, copied onto
@@ -221,7 +221,7 @@ Five suites, one per seam, and only four of them move that number:
 | Suite | What it covers |
 | --- | --- |
 | `test_store.py` | The destination — compression policy, manifest round-trip, inventory paging, the upload and stale-twin forms, credential resolution. |
-| `test_runtime.py` | The host — the logger, the lock's exclusivity and release, the retention predicate, the local sweeps. |
+| `test_runtime.py` | The host — the logger, the lock's exclusivity and release, the retention predicate and the local-delete decision, the local sweeps. |
 | `test_archive_walks.py` | The three walks and their `main()` drivers — which files each archiver finds, which key it files them under, what it counts, what it will delete. |
 | `test_archiver_behaviour.py` | What no other archiver shares: Codex key construction, and settings resolution. |
 | `test_package_contract.py` | Reads the package as TEXT and parses its ASTs — no credential literal ships, the wheel promises what it promises. Deliberately never imports the code, so it contributes nothing to line coverage. |

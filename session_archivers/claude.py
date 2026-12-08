@@ -62,9 +62,8 @@ BUCKET = setting('R2_BUCKET_CLAUDE', 'claude')
 # same projects layout, same key layout — but they are a different provider's
 # data and keep their own bucket.
 ZAI_BUCKET = setting('R2_BUCKET_ZAI', 'zai')
-# Same again for sessions served by an inference server on our own hardware
-# through its Anthropic-compatible endpoint: same tree, a third provider's
-# data. R2_BUCKET_LLAMA is the setting's earlier name.
+# Same again for sessions served by a local inference server through its
+# Anthropic-compatible endpoint: same tree, a third provider's data.
 LOCAL_BUCKET = setting('R2_BUCKET_LOCAL', setting('R2_BUCKET_LLAMA', 'local'))
 # And a fourth: sessions served through OpenRouter's Anthropic-compatible
 # endpoint. Their model ids name OpenRouter's catalog, so recognition runs on
@@ -104,9 +103,6 @@ NOT_SESSION_DIRS = ('memory', 'tasks')
 # also answers with `msg_` ids, so format 2 cached those sessions as
 # unknown-skips; format 3 recognises the catalog slug too, and moving the
 # format on is what lets an unchanged session of that kind be rescanned.
-#
-# Format 3 named the local family `llama` and read a `local/` model id as an
-# OpenRouter slug; format 4 drops both kinds of entry.
 CACHE_FORMAT = 4
 
 

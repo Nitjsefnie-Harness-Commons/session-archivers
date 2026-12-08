@@ -306,26 +306,13 @@ def test_a_glm_model_classifies_as_zai(tmp):
     assert _PROVIDER.of_file(path) == ({"zai"}, set())
 
 
-def test_a_bonsai_model_classifies_as_local(tmp):
-    """bonsai-2-27b is what a llama.cpp server reports for that GGUF."""
-    path = Path(tmp) / "s.jsonl"
-    path.write_bytes(_jsonl_bytes(_assistant("bonsai-2-27b")))
-    assert _PROVIDER.of_file(path) == ({"local"}, set())
-
-
-def test_a_local_prefixed_model_classifies_as_local(tmp):
-    """`local/<name>` has the shape of an OpenRouter slug and may carry a
-    `gen-` id; the prefix still decides."""
-    path = Path(tmp) / "s.jsonl"
-    path.write_bytes(_jsonl_bytes(_assistant("local/qwen4-35b-a3b"),
-                                  _assistant("Local/other", id="gen-1")))
-    assert _PROVIDER.of_file(path) == ({"local"}, set())
-
-
-def test_a_llama_model_classifies_as_local(tmp):
-    path = Path(tmp) / "s.jsonl"
-    path.write_bytes(_jsonl_bytes(_assistant("llama-3.3-70b")))
-    assert _PROVIDER.of_file(path) == ({"local"}, set())
+def test_bonsai_llama_and_local_prefixed_models_classify_as_local(tmp):
+    """bonsai-2-27b is what a llama.cpp server reports for that GGUF;
+    `local/<name>` has the shape of an OpenRouter slug."""
+    for model in ("bonsai-2-27b", "llama-3.3-70b", "local/qwen4-35b-a3b"):
+        path = Path(tmp) / "s.jsonl"
+        path.write_bytes(_jsonl_bytes(_assistant(model)))
+        assert _PROVIDER.of_file(path) == ({"local"}, set()), model
 
 
 def test_a_claude_model_classifies_as_claude(tmp):

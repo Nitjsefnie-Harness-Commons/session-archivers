@@ -55,17 +55,30 @@ def test_each_log_line_carries_a_timestamp(tmp):
     time.strptime(stamp, "%Y-%m-%dT%H:%M:%S")
 
 
-def test_the_logger_appends_rather_than_truncating(tmp):
-    path = Path(tmp) / "archive.log"
-    path.write_text("earlier run\n", encoding="utf-8")
-    _RUNTIME.Logger(path)("later run")
-    assert path.read_text(encoding="utf-8").startswith("earlier run\n")
+def test_a_log_is_appended_to_until_8_mib_then_replaces_its_dot_1(tmp):
+    """Short of 8 MiB a log takes the line; at it, it replaces `<log>.1`."""
+    path, cap = _write(Path(tmp) / "archive.log", ""), 8 * 1024 * 1024
+    rotated = _write(Path(tmp) / "archive.log.1", "older generation\n")
+    os.truncate(path, cap - 1)
+    _RUNTIME.Logger(path)("under the cap")
+    assert path.stat().st_size > cap, "the log was truncated, not appended to"
+    assert rotated.read_text(encoding="utf-8") == "older generation\n"
+    os.truncate(path, cap)
+    _RUNTIME.Logger(path)("at the cap")
+    assert rotated.stat().st_size == cap
+    assert path.read_text(encoding="utf-8")[len(_RUNTIME.stamp()):] == " at the cap\n"
 
 
 def test_an_unwritable_log_does_not_stop_the_run(tmp):
-    """These run from cron; a bad log path must not cost the archive."""
+    """These run from cron; a bad log path must not cost the archive, and a
+    full log that cannot rotate (its `.1` a directory) still takes the line."""
     log = _RUNTIME.Logger(Path(tmp) / "no-such-dir" / "archive.log")
     log("still archiving")  # must not raise
+    full = _write(Path(tmp) / "archive.log", "")
+    (Path(tmp) / "archive.log.1").mkdir()
+    os.truncate(full, 8 * 1024 * 1024)
+    _RUNTIME.Logger(full)("still logged")
+    assert full.stat().st_size > 8 * 1024 * 1024
 
 
 def test_two_archivers_get_two_separate_logs(tmp):

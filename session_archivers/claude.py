@@ -297,15 +297,11 @@ def archive_projects(dest, zai_dest, cutoff, local_dest=None,
                         n_failed += 1
                         ok = False
 
-            if not ok or not complete or not runtime.is_old(jsonl, cutoff):
-                continue
-
             # Every route the session went to must hold every object.
-            if not all(route.holds(jsonl, f'{r2_prefix}/{uuid}.jsonl')
-                       and (not uuid_dir.is_dir()
-                            or route.holds_dir(uuid_dir, f'{r2_prefix}/data'))
-                       for route in targets):
-                runtime.log_kept_unverified(dest.log, jsonl)
+            data = [(uuid_dir, f'{r2_prefix}/data')] if uuid_dir.is_dir() else []
+            if not ok or not complete or not runtime.may_delete(
+                    jsonl, cutoff, targets, dest.log,
+                    files=[(jsonl, f'{r2_prefix}/{uuid}.jsonl')], trees=data):
                 continue
 
             if dest.dry_run:
@@ -347,11 +343,9 @@ def archive_projects(dest, zai_dest, cutoff, local_dest=None,
                     route.log(f'upload failed: orphan uuid_dir={sub} err={e}')
                     n_failed += 1
                     ok = False
-            if not ok or not complete or not runtime.is_old(sub, cutoff):
-                continue
-            if not all(route.holds_dir(sub, f'{project}/{sub.name}/data')
-                       for route in targets):
-                runtime.log_kept_unverified(dest.log, sub)
+            if not ok or not complete or not runtime.may_delete(
+                    sub, cutoff, targets, dest.log,
+                    trees=[(sub, f'{project}/{sub.name}/data')]):
                 continue
             if dest.dry_run:
                 dest.log(f'  DRY rmtree {sub}')

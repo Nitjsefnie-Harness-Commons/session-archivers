@@ -271,13 +271,10 @@ def archive_kimi_code_sessions(dest, cutoff):
                     if (newest_wire is None
                             or wire.stat().st_mtime > newest_wire.stat().st_mtime):
                         newest_wire = wire
-            if newest_wire is not None and runtime.is_old(newest_wire, cutoff):
-                if stray_wire or not (
-                        all(dest.holds(path, key) for path, key in files)
-                        and all(dest.holds_dir(tree, prefix)
-                                for tree, prefix in trees)):
-                    runtime.log_kept_unverified(dest.log, session_dir)
-                    continue
+            if newest_wire is not None and runtime.may_delete(
+                    session_dir, cutoff, (dest,), dest.log, age=newest_wire,
+                    files=files, trees=trees,
+                    kept=runtime.UNVERIFIED if stray_wire else None):
                 if dest.dry_run:
                     dest.log(f'  DRY rmtree {session_dir}')
                 else:
@@ -322,10 +319,9 @@ def archive_sessions(dest, cutoff):
                 continue
 
             wire_jsonl = uuid_dir / 'wire.jsonl'
-            if wire_jsonl.exists() and runtime.is_old(wire_jsonl, cutoff):
-                if not dest.holds_dir(uuid_dir, r2_prefix):
-                    runtime.log_kept_unverified(dest.log, uuid_dir)
-                    continue
+            if wire_jsonl.exists() and runtime.may_delete(
+                    uuid_dir, cutoff, (dest,), dest.log, age=wire_jsonl,
+                    trees=[(uuid_dir, r2_prefix)]):
                 if dest.dry_run:
                     dest.log(f'  DRY rmtree {uuid_dir}')
                 else:
@@ -356,10 +352,8 @@ def archive_user_history(dest, cutoff):
             n_failed += 1
             continue
 
-        if runtime.is_old(entry, cutoff):
-            if not dest.holds(entry, key):
-                runtime.log_kept_unverified(dest.log, entry)
-                continue
+        if runtime.may_delete(entry, cutoff, (dest,), dest.log,
+                              files=[(entry, key)]):
             if dest.dry_run:
                 dest.log(f'  DRY rm {entry}')
             else:

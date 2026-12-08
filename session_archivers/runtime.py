@@ -2,7 +2,8 @@
 
 Everything here is about the *host*, not the destination — where the log
 line goes, how a second copy of the archiver is kept from starting, and what
-counts as stale enough to delete. `store.py` is the other half.
+counts as stale enough to delete: `may_delete` decides that for every walk,
+asking the stores it is handed what they hold. `store.py` is the other half.
 
 Split out of the three archivers, which each carried their own copy. That
 duplication was load-bearing while they were standalone scripts copied onto a
@@ -119,10 +120,29 @@ def is_old(path, cutoff):
         return False
 
 
-def log_kept_unverified(log, path):
-    '''The line for a stale path left in place because the bucket does not
-    verifiably hold everything the archiver uploaded from it.'''
-    log(f'  kept, not verified in the bucket: {path}')
+UNVERIFIED = 'not verified in the bucket'
+"""Why `may_delete` keeps a stale path a store does not hold."""
+
+
+def may_delete(path, cutoff, stores, log, *, age=None, files=(), trees=(),
+               kept=None):
+    '''True when a walk may delete `path`: its age reference (`age`, else
+    `path`) is older than `cutoff`, and every one of `stores` holds every
+    `(file, key)` in `files` and `(dir, prefix)` in `trees` as they are now.
+
+    A fresh path is kept silently; a stale one kept is logged as
+    `  kept, <why>: <path>`, `why` being `kept`, the walk's own reason, else
+    UNVERIFIED.
+    '''
+    if not is_old(path if age is None else age, cutoff):
+        return False
+    if kept is None and all(
+            all(store.holds(file, key) for file, key in files)
+            and all(store.holds_dir(tree, prefix) for tree, prefix in trees)
+            for store in stores):
+        return True
+    log(f'  kept, {kept or UNVERIFIED}: {path}')
+    return False
 
 
 def sweep_files(directory, cutoff, dry_run, log):

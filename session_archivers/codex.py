@@ -346,19 +346,11 @@ def _upload_markers(dest, projects):
 
 
 def _retire_local(path, key, dest, cutoff):
-    '''Delete a local rollout once it is safely in the bucket and stale.
-
-    The bucket check is not belt-and-braces: a failed upload must never
-    take the only copy with it.
-    '''
-    if not runtime.is_old(path, cutoff):
-        return False
-    if path.with_name(path.name + '.zst').exists():
-        # Gone, it would leave the .zst to be stored over its newer bytes.
-        dest.log(f'  kept, its .zst twin is still on disk: {path}')
-        return False
-    if not dest.holds(path, key):
-        runtime.log_kept_unverified(dest.log, path)
+    '''Delete a stale rollout the bucket holds, never the only copy. A .zst
+    twin keeps it: gone, the twin would be stored over its newer bytes.'''
+    twin = path.with_name(path.name + '.zst').exists()
+    if not runtime.may_delete(path, cutoff, (dest,), dest.log, files=[(path, key)],
+                              kept='its .zst twin is still on disk' if twin else None):
         return False
     if writer_lock_held(rollout_uuid(path)):
         dest.log(f'  kept, a live writer still holds it: {path}')

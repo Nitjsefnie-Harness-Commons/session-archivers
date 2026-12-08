@@ -152,7 +152,7 @@ def test_r2_config_and_the_client_endpoint_built_from_it(tmp):
     for present, account, host in (
             ({"R2_ACCOUNT_ID": "acct-1"}, "acct-1", "acct-1"),
             ({"CLOUDFLARE_ACCOUNT_ID": "cf-acct"}, "cf-acct", "cf-acct"),
-            ({"R2_ACCOUNT_ID": "acct-1", "R2_JURISDICTION": "eu"}, "acct-1", "acct-1.eu"),
+            ({"R2_ACCOUNT_ID": "acct-1", "R2_JURISDICTION": "fedramp"}, "acct-1", "acct-1.fedramp"),
             ({"R2_ACCOUNT_ID": "acct-1", "R2_JURISDICTION": ""}, "acct-1", "acct-1"),
             ({"R2_ACCOUNT_ID": "acct-1.eu"}, "acct-1.eu", "acct-1.eu")):
         with _Deployment(tmp, **present, **_TOKEN):

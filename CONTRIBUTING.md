@@ -118,7 +118,7 @@ python3 .github/scripts/aggregate_gate.py --self-test
   `queue: max` and `ci-gate.yml` calls its legs as `$/.github/workflows/...`,
   both of which the stock build rejects. Run `actionlint
   .github/workflows/*.yml` with that build.
-- The `secrets` workflow runs `Nitjsefnie-Actions/secret-scan` v1.3.0:
+- The `secrets` workflow runs `Nitjsefnie-Actions/secret-scan`:
   gitleaks 8.30.1 over the whole git history and the checked-out working tree,
   with no file exempt by its path alone. It reads `.gitleaks.toml` and
   `.gitleaksignore` from the commit the change is judged against: the pull

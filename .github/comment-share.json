@@ -8,12 +8,12 @@
     3337
   ],
   ".github/workflows/codeql.yml": [
-    1536,
-    2427
+    1417,
+    2295
   ],
   ".github/workflows/lint.yml": [
-    697,
-    1759
+    605,
+    1689
   ],
   ".github/workflows/pr-gate.yml": [
     427,
@@ -28,12 +28,12 @@
     5680
   ],
   ".github/workflows/tests.yml": [
-    2661,
-    6424
+    2541,
+    6291
   ],
   ".github/workflows/types.yml": [
-    688,
-    1325
+    607,
+    1231
   ],
   "session_archivers/__init__.py": [
     1560,

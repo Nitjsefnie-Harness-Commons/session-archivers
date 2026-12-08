@@ -969,7 +969,7 @@ def test_codex_stores_each_keys_newest_rollout_and_deletes_none_of_two(tmp):
     """Two rollouts of one key: Codex reads a .jsonl before its .zst twin, and so
     does the walk; else (a move to archived_sessions/ that stopped part way, a copy
     in a second date dir) the bucket holds the newest, larger or not, the sessions/
-    one on an mtime tie. Neither goes while both exist; a stale one logs why. One
+    one on an mtime tie. Neither goes while both exist; a stale `sessions/` one logs why. One
     marker per project; a subagent's uuid keys it, not the parent's session_id. Headless: skipped."""
     sessions, archived = Path(tmp) / "sessions", Path(tmp) / "archived_sessions"
     archived.mkdir()
@@ -1003,10 +1003,10 @@ def test_codex_stores_each_keys_newest_rollout_and_deletes_none_of_two(tmp):
         body = stored.read_bytes()
         assert lzma.decompress(client.objects[wire]) == (
             zstd.decompress(body) if stored.suffix == ".zst" else body), wire
-    (kept, other), young = rows[f"sessions/{phash}/t3/wire.jsonl.xz"], list(rows.values())[-1][0]
-    assert [line for line in said if "another rollout" in line
-            and (kept.name in line or young.name in line)] == [
-        f"  kept, another rollout of its thread is on disk ({other}): {kept}"] * 2, said
+    (kept, other), (newer, older), young = rows[f"sessions/{phash}/t3/wire.jsonl.xz"], rows[f"sessions/{phash}/t4/wire.jsonl.xz"], list(rows.values())[-1][0]
+    assert [line for line in said if "another rollout" in line and any(p.name in line for p in (kept, older, young))] == [
+        f"  kept, another rollout of its thread is on disk ({other}): {kept}",
+        f"  kept, another rollout of its thread is on disk ({newer}): {older}"] * 2, said
 
 
 def test_codex_deletes_a_stale_stored_rollout_but_never_an_archived_one(tmp):
@@ -1284,7 +1284,7 @@ def test_codex_prune_prunes_every_thread_when_the_sessions_dir_is_empty(tmp):
 
 
 def test_codex_prune_refuses_when_a_rollout_root_cannot_be_listed(tmp):
-    """A root missing or not a directory hides its rollouts; so does a non-directory locks path."""
+    """A missing or non-directory sessions/, a non-directory archived_sessions/ or locks path hides what it holds."""
     for name, is_file in (("SESSIONS_DIR", False), ("SESSIONS_DIR", True),
                           ("ARCHIVED_SESSIONS_DIR", True), ("WRITER_LOCKS_DIR", True)):
         dirs = _home_with_db(Path(tmp) / f"{name}-{is_file}", [_thread_id(1)])

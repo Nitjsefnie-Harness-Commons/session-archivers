@@ -84,7 +84,6 @@ def test_the_id_is_the_os_one_else_one_kept_in_a_file_never_the_hostname(tmp):
     first = _STORE.manifest_key()
     assert first == _STORE.manifest_key(dry_run=True) == _named(kept.read_text(encoding="utf-8"))
     assert first != _named(socket.gethostname()) and len(kept.read_text(encoding="utf-8")) == 32
-    assert first == f"{_STORE.MANIFEST_PREFIX}/{_STORE.machine_hash()}.json"
     _STORE.MACHINE_ID_SOURCES = (Path(tmp) / "absent", _write(Path(tmp) / "os", "os-id\n"))
     assert _STORE.manifest_key() == _named("os-id")
     assert _DEPLOYED_IDS == ((Path("/etc/machine-id"), Path("/var/lib/dbus/machine-id")),
@@ -104,18 +103,41 @@ def test_an_id_another_archiver_kept_first_is_the_id_with_or_without_links(tmp):
                 _write(kept, _Rival.id)
             return "mine"
 
-    def _no_link(*_a):
+    def _no_link(*args):
+        refused.append(args)
         raise OSError("no hard links on this filesystem")
-    saved = _STORE.secrets, _STORE.os.link
+    saved, refused = (_STORE.secrets, _STORE._PUBLISH), []
     try:
         for link, rival, named in ((saved[1], "rival", "rival"), (_no_link, "rival", "rival"),
                                    (_no_link, None, "mine")):
             kept.unlink(missing_ok=True)
-            _Rival.id, _STORE.secrets, _STORE.os.link = rival, _Rival, link
+            _Rival.id, _STORE.secrets, _STORE._PUBLISH = rival, _Rival, link
             assert _STORE.manifest_key() == _named(named) == _named(kept.read_text(encoding="utf-8"))
             assert os.listdir(tmp) == ["machine-id"], "a temporary file was left"
     finally:
-        _STORE.secrets, _STORE.os.link = saved
+        _STORE.secrets, _STORE._PUBLISH = saved
+    assert len(refused) == 2, "the no-link rows never reached the publish"
+
+
+def test_an_id_file_read_error_is_retried_then_raised_never_replaced(tmp):
+    """A read that fails is no torn file: the id stays, and a lasting error is raised."""
+    class _Flaky(Path):
+        errors = 2
+
+        def read_text(self, *args, **kwargs):
+            _Flaky.errors -= 1
+            if _Flaky.errors >= 0:
+                raise PermissionError("in use")
+            return super().read_text(*args, **kwargs)
+    _STORE.MACHINE_ID_FILE = _Flaky(_write(Path(tmp) / "machine-id", "a" * 32))
+    assert _STORE.manifest_key() == _named("a" * 32)
+    _Flaky.errors = 9
+    try:
+        _STORE.manifest_key()
+    except PermissionError:
+        assert (Path(tmp) / "machine-id").read_text(encoding="utf-8") == "a" * 32
+    else:
+        raise AssertionError("a read error that never cleared was not raised")
 
 
 def test_archivers_starting_together_name_one_manifest(tmp):
@@ -211,10 +233,11 @@ def test_a_store_only_ever_touches_the_bucket_it_was_given(tmp):
     client = _util.FakeS3("kimi")
     dest = _STORE.Store(client, "kimi", [].append)
     dest.inventory()
-    dest.upload_bytes(b"{}", "sessions/h/project.json")
+    assert dest.upload_bytes(b"{}", "sessions/h/project.json")
+    assert not dest.upload_bytes(b"{}", "sessions/h/project.json"), "recorded, so not stored twice"
     dest.save_manifest()
-    assert (set(client.objects), client.deletes) == (
-        {"sessions/h/project.json", _STORE.manifest_key()}, [])
+    assert (client.puts, client.objects["sessions/h/project.json"], dest.remote["sessions/h/project.json"],
+            client.deletes) == (["sessions/h/project.json", _STORE.manifest_key()], b"{}", 2, [])
     # Nothing in Store is module-level, so two can coexist in one process.
     claude_client = _util.FakeS3("claude")
     _STORE.Store(claude_client, "claude", [].append).upload_bytes(b"a", "k")
@@ -503,19 +526,6 @@ def test_flipping_form_deletes_the_twin_and_its_signature_or_logs_why_not(tmp):
         assert dest.manifest == {kept: _sig(src)}
         assert [line for line in said if "delete failed" in line] == (
             [f"  stale-twin delete failed: {twin}: delete refused: {twin}"] if refused else [])
-
-
-# --- upload_bytes --------------------------------------------------------------------
-
-def test_upload_bytes_stores_the_body_and_records_what_it_stored(tmp):
-    """Without the record the same marker uploads again later in the same
-    run -- the Kimi copy omitted it, the defect the shared version fixes."""
-    dest, client, _ = _store()
-    assert dest.upload_bytes(b"12345", "sessions/h/project.json")
-    assert client.objects["sessions/h/project.json"] == b"12345"
-    assert dest.remote["sessions/h/project.json"] == 5
-    assert not dest.upload_bytes(b"12345", "sessions/h/project.json")
-    assert client.puts == ["sessions/h/project.json"]
 
 
 if __name__ == "__main__":

@@ -43,7 +43,9 @@ import lzma
 import os
 import secrets
 import socket
+import sys
 import tempfile
+import time
 from pathlib import Path
 
 import boto3
@@ -70,6 +72,11 @@ MACHINE_ID_FILE = Path.home() / '.session-archivers' / 'machine-id'
 _DRY_RUN_ID = secrets.token_hex(16)
 """A dry run's id while there is none to read: it may write no file."""
 
+_PUBLISH = os.rename if sys.platform == 'win32' else os.link
+"""Names a whole file MACHINE_ID_FILE only while that name is free. A POSIX
+rename would replace it; a Windows link would leave a second name to delete,
+which fails while another archiver reads the file."""
+
 
 def is_text(key):
     return key.endswith(TEXT_SUFFIXES)
@@ -89,12 +96,26 @@ def _os_machine_id():
     return ''
 
 
+def _read_kept():
+    '''The id MACHINE_ID_FILE holds; '' when it is absent or empty. A read
+    error is retried, then raised: an id unreadable for a moment is still
+    this machine's, and replacing it would orphan its manifest.'''
+    for _ in range(3):
+        try:
+            return MACHINE_ID_FILE.read_text(encoding='utf-8').strip()
+        except FileNotFoundError:
+            return ''
+        except OSError:
+            time.sleep(0.1)
+    return MACHINE_ID_FILE.read_text(encoding='utf-8').strip()
+
+
 def _claimed(tmp, mid):
     '''Publish `mid` as MACHINE_ID_FILE; False when the name is taken.'''
     try:
-        # A link takes the name only while it is free, and names a file that
-        # is already whole; an exclusive open could be read still empty.
-        os.link(tmp, MACHINE_ID_FILE)
+        # An exclusive open could be read while still empty; this names a
+        # file that is already whole.
+        _PUBLISH(tmp, MACHINE_ID_FILE)
     except FileExistsError:
         return False
     except OSError:  # no hard links on this filesystem
@@ -116,14 +137,14 @@ def _kept_id():
         with os.fdopen(fd, 'w', encoding='utf-8') as fh:
             fh.write(mid)
             fh.flush()
-            os.fsync(fh.fileno())
+            os.fsync(fh.fileno())  # against a torn id after a crash; no test sees it
         if not _claimed(tmp, mid):
-            if theirs := _read_id(MACHINE_ID_FILE):
+            if theirs := _read_kept():
                 return theirs
-            os.replace(tmp, MACHINE_ID_FILE)  # empty is no id: a torn write
+            os.replace(tmp, MACHINE_ID_FILE)  # read and empty: a torn write
         return mid
     finally:
-        with contextlib.suppress(FileNotFoundError):
+        with contextlib.suppress(OSError):
             os.unlink(tmp)
 
 
@@ -138,7 +159,7 @@ def machine_hash(dry_run=False):
     Hashed so the manifest object name does not leak the raw id; never of a
     hostname, which anyone can guess and hash.
     '''
-    return _hashed(_os_machine_id() or _read_id(MACHINE_ID_FILE)
+    return _hashed(_os_machine_id() or _read_kept()
                    or (_DRY_RUN_ID if dry_run else _kept_id()))
 
 

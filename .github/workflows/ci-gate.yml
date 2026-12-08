@@ -34,22 +34,22 @@ jobs:
       - name: Classify the changed paths
         id: classify
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BEFORE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
+          SESSION_ARCHIVERS_EVENT_NAME: ${{ github.event_name }}
+          SESSION_ARCHIVERS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          SESSION_ARCHIVERS_BEFORE_SHA: ${{ github.event.before }}
+          SESSION_ARCHIVERS_HEAD_SHA: ${{ github.sha }}
         # Docs-only is the old push filter: every path is **/*.md, LICENSE or
         # .gitignore. --no-renames, so a renamed file lists its old path too.
         run: |
           from=""
-          case "$EVENT_NAME" in
-            pull_request) from="$BASE_SHA" ;;
-            push) from="$BEFORE_SHA" ;;
+          case "$SESSION_ARCHIVERS_EVENT_NAME" in
+            pull_request) from="$SESSION_ARCHIVERS_BASE_SHA" ;;
+            push) from="$SESSION_ARCHIVERS_BEFORE_SHA" ;;
           esac
           case "$from" in *[!0-9a-f]*) from="" ;; esac
           changed="$RUNNER_TEMP/changed-paths"
           docs_only=false
-          if [ -n "$from" ] && git diff --no-renames --name-only -z "$from" "$HEAD_SHA" > "$changed" && [ -s "$changed" ]; then
+          if [ -n "$from" ] && git diff --no-renames --name-only -z "$from" "$SESSION_ARCHIVERS_HEAD_SHA" > "$changed" && [ -s "$changed" ]; then
             docs_only=true
             while IFS= read -r -d '' path; do
               case "$path" in
@@ -58,7 +58,7 @@ jobs:
               esac
             done < "$changed"
           else
-            echo "no change list for $EVENT_NAME from '$from': every leg runs"
+            echo "no change list for $SESSION_ARCHIVERS_EVENT_NAME from '$from': every leg runs"
           fi
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
           echo "docs_only=$docs_only"

@@ -116,34 +116,34 @@ jobs:
         id: free
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
-          REPO: ${{ github.repository }}
+          SESSION_ARCHIVERS_TAG: ${{ steps.version.outputs.tag }}
+          SESSION_ARCHIVERS_REPO: ${{ github.repository }}
         # On a push an existing tag is the normal case: this version shipped
         # and the push did not bump it. On a dispatch it means a mistaken
         # input or a rerun after a partial failure, which wants a human.
         run: |
           if gh api -H "Cache-Control: no-cache" \
-               "repos/$REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+               "repos/$SESSION_ARCHIVERS_REPO/git/ref/tags/$SESSION_ARCHIVERS_TAG" >/dev/null 2>&1; then
             if [ "$GITHUB_EVENT_NAME" = push ]; then
-              echo "$TAG already exists; nothing to tag."
+              echo "$SESSION_ARCHIVERS_TAG already exists; nothing to tag."
               echo "free=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            echo "Tag $TAG already exists — __version__ was set to a version" >&2
+            echo "Tag $SESSION_ARCHIVERS_TAG already exists — __version__ was set to a version" >&2
             echo "that has already shipped. Bump it further, or delete that" >&2
             echo "tag and its release if it was cut in error." >&2
             exit 1
           fi
-          echo "$TAG is free"
+          echo "$SESSION_ARCHIVERS_TAG is free"
           echo "free=true" >> "$GITHUB_OUTPUT"
 
       - name: Wait for the other gates on this commit
         if: steps.version.outputs.release == 'true' && steps.free.outputs.free == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ inputs.sha || github.sha }}
-          REPO: ${{ github.repository }}
-          SELF: ${{ github.job }}
+          SESSION_ARCHIVERS_SHA: ${{ inputs.sha || github.sha }}
+          SESSION_ARCHIVERS_REPO: ${{ github.repository }}
+          SESSION_ARCHIVERS_SELF: ${{ github.job }}
         # What it checks, each a way this can be wrong:
         #   - it skips only runs named exactly as this job, or it would wait
         #     on a job waiting on it; `tag-...` names still count;
@@ -171,13 +171,13 @@ jobs:
           while [ "$SECONDS" -lt "$deadline" ]; do
             runs="$(gh api --paginate \
               -H "Cache-Control: no-cache" \
-              "repos/$REPO/commits/$SHA/check-runs" \
+              "repos/$SESSION_ARCHIVERS_REPO/commits/$SESSION_ARCHIVERS_SHA/check-runs" \
               --jq '.check_runs[] | "\(.status)\t\(.conclusion)\t\(.name)"')"
 
             declare -A seen=()
             judged="" pending="" bad=""
             while IFS=$'\t' read -r status conclusion name; do
-              if [ -z "$name" ] || [ "$name" = "$SELF" ]; then continue; fi
+              if [ -z "$name" ] || [ "$name" = "$SESSION_ARCHIVERS_SELF" ]; then continue; fi
               line="$(printf '%s\t%s\t%s' "$status" "$conclusion" "$name")"
               judged+="    $line"$'\n'
               gate="$(gate_of "$name")"
@@ -220,7 +220,7 @@ jobs:
             echo "Every check passed — proceeding."
             exit 0
           done
-          echo "Timed out after 45 minutes waiting for checks on $SHA" >&2
+          echo "Timed out after 45 minutes waiting for checks on $SESSION_ARCHIVERS_SHA" >&2
           if [ -n "$missing" ]; then
             echo "These required gates never reported:$missing" >&2
           fi
@@ -230,29 +230,29 @@ jobs:
         if: steps.version.outputs.release == 'true' && steps.free.outputs.free == 'true'
         id: push
         env:
-          TAG: ${{ steps.version.outputs.tag }}
-          SHA: ${{ inputs.sha || github.sha }}
+          SESSION_ARCHIVERS_TAG: ${{ steps.version.outputs.tag }}
+          SESSION_ARCHIVERS_SHA: ${{ inputs.sha || github.sha }}
         # An annotated tag, not lightweight: it records who created it and
         # when, which a lightweight tag does not.
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$TAG" -m "$TAG" "$SHA"
-          git push origin "$TAG"
+          git tag -a "$SESSION_ARCHIVERS_TAG" -m "$SESSION_ARCHIVERS_TAG" "$SESSION_ARCHIVERS_SHA"
+          git push origin "$SESSION_ARCHIVERS_TAG"
           echo "pushed=true" >> "$GITHUB_OUTPUT"
-          echo "Pushed $TAG at $SHA."
+          echo "Pushed $SESSION_ARCHIVERS_TAG at $SESSION_ARCHIVERS_SHA."
           {
-            echo "### Tagged \`$TAG\`"
+            echo "### Tagged \`$SESSION_ARCHIVERS_TAG\`"
             echo
-            echo "Commit \`$SHA\`, after every check on it passed."
+            echo "Commit \`$SESSION_ARCHIVERS_SHA\`, after every check on it passed."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Start the release
         if: steps.version.outputs.release == 'true' && steps.free.outputs.free == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
-          REPO: ${{ github.repository }}
+          SESSION_ARCHIVERS_TAG: ${{ steps.version.outputs.tag }}
+          SESSION_ARCHIVERS_REPO: ${{ github.repository }}
         # release.yml also triggers on `push: tags: v*`, and that trigger
         # is what fires for a tag a HUMAN pushes. It does not fire for the
         # tag the step above just pushed, because that push was
@@ -261,10 +261,10 @@ jobs:
         # runs twice for one tag, the later run finds the release's assets
         # and stops red with a message instead of replacing them.
         run: |
-          gh workflow run release.yml --repo "$REPO" --ref "$TAG"
-          echo "Dispatched release.yml against $TAG."
+          gh workflow run release.yml --repo "$SESSION_ARCHIVERS_REPO" --ref "$SESSION_ARCHIVERS_TAG"
+          echo "Dispatched release.yml against $SESSION_ARCHIVERS_TAG."
           {
-            echo "\`release.yml\` dispatched against \`$TAG\`; it builds"
+            echo "\`release.yml\` dispatched against \`$SESSION_ARCHIVERS_TAG\`; it builds"
             echo "and publishes the wheel and its checksums from there."
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -300,19 +300,19 @@ jobs:
 
       - name: Commit the next development version
         env:
-          TAG: ${{ needs.tag.outputs.tag }}
-          REPO: ${{ github.repository }}
-          PUSH_KEY: ${{ secrets.MASTER_PUSH_DEPLOY_KEY }}
+          SESSION_ARCHIVERS_TAG: ${{ needs.tag.outputs.tag }}
+          SESSION_ARCHIVERS_REPO: ${{ github.repository }}
+          SESSION_ARCHIVERS_PUSH_KEY: ${{ secrets.MASTER_PUSH_DEPLOY_KEY }}
         # Text edits and git only: nothing from the checkout runs beside
         # the key, hooks included. The host key is GitHub's ed25519 key
         # from its meta endpoint, one of the three size-ratchet pins:
         # ssh-keyscan trusts any answer.
         run: |
-          released="${TAG#v}"
+          released="${SESSION_ARCHIVERS_TAG#v}"
           # At most 18 patch digits, so neither reading the patch nor the +1
           # wraps 64 bits; the check after them cannot see a wrapped read.
           if ! echo "$released" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]{1,18}$'; then
-            echo "Tagged $TAG, which is not X.Y.Z with a patch of at most" >&2
+            echo "Tagged $SESSION_ARCHIVERS_TAG, which is not X.Y.Z with a patch of at most" >&2
             echo "18 digits, so there is no next patch version to open;" >&2
             echo "set main's __version__ by hand." >&2
             exit 1
@@ -341,7 +341,7 @@ jobs:
           fi
           if [ "$version" != "$released" ]; then
             echo "main carries $version, not $released: someone"
-            echo "moved the version after $TAG, so nothing to bump."
+            echo "moved the version after $SESSION_ARCHIVERS_TAG, so nothing to bump."
             exit 0
           fi
 
@@ -357,21 +357,21 @@ jobs:
             exit 1
           fi
 
-          if [ -z "$PUSH_KEY" ]; then
+          if [ -z "$SESSION_ARCHIVERS_PUSH_KEY" ]; then
             echo "MASTER_PUSH_DEPLOY_KEY is empty in this job; nothing pushed." >&2
             exit 1
           fi
           ssh_dir="$(mktemp -d "$RUNNER_TEMP/bump.XXXXXX")"
           trap 'rm -rf "$ssh_dir"' EXIT
-          (umask 077 && printf '%s\n' "$PUSH_KEY" > "$ssh_dir/key")
-          unset PUSH_KEY
+          (umask 077 && printf '%s\n' "$SESSION_ARCHIVERS_PUSH_KEY" > "$ssh_dir/key")
+          unset SESSION_ARCHIVERS_PUSH_KEY
           echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" \
             > "$ssh_dir/known_hosts"
           ssh="ssh -F /dev/null -i '$ssh_dir/key' -o IdentitiesOnly=yes"
           ssh+=" -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes"
           ssh+=" -o UserKnownHostsFile='$ssh_dir/known_hosts'"
           if ! git -c core.hooksPath=/dev/null -c core.sshCommand="$ssh" \
-              push "git@github.com:$REPO.git" HEAD:refs/heads/main; then
+              push "git@github.com:$SESSION_ARCHIVERS_REPO.git" HEAD:refs/heads/main; then
             echo "The push of $next to main was refused (git's reason above)." >&2
             echo "If main moved after this job checked it out, re-run this" >&2
             echo "failed job: it checks out the new tip and bumps again, or" >&2

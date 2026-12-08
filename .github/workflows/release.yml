@@ -136,8 +136,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ steps.tag.outputs.tag }}
-          REPLACE: ${{ inputs.replace }}
+          SESSION_ARCHIVERS_TAG: ${{ steps.tag.outputs.tag }}
+          SESSION_ARCHIVERS_REPLACE: ${{ inputs.replace }}
         # Every refusal fires here, before the attestation below records a
         # wheel this run would then not publish.
         #
@@ -149,11 +149,11 @@ jobs:
         # draft, which gets its assets and is then published.
         run: |
           error="$RUNNER_TEMP/release-view.err"
-          if ! found="$(gh release view "$TAG" \
+          if ! found="$(gh release view "$SESSION_ARCHIVERS_TAG" \
               --json isDraft,isImmutable,assets \
               --jq '"\(.isDraft) \(.isImmutable) \(.assets | length)"' 2>"$error")"; then
             if [ "$(cat "$error")" != "release not found" ]; then
-              echo "Could not read release $TAG:" >&2
+              echo "Could not read release $SESSION_ARCHIVERS_TAG:" >&2
               cat "$error" >&2
               exit 1
             fi
@@ -162,14 +162,14 @@ jobs:
           fi
 
           read -r draft immutable assets <<< "$found"
-          if [ "$assets" != 0 ] && [ "$REPLACE" != true ]; then
-            echo "Release $TAG already has $assets asset(s); not replacing them." >&2
-            echo "Dispatch release.yml against $TAG with replace: true to" >&2
+          if [ "$assets" != 0 ] && [ "$SESSION_ARCHIVERS_REPLACE" != true ]; then
+            echo "Release $SESSION_ARCHIVERS_TAG already has $assets asset(s); not replacing them." >&2
+            echo "Dispatch release.yml against $SESSION_ARCHIVERS_TAG with replace: true to" >&2
             echo "replace them; a published immutable release refuses even that." >&2
             exit 1
           fi
           if [ "$draft" = false ] && [ "$immutable" = true ]; then
-            echo "Release $TAG is published and immutable: GitHub takes no new" >&2
+            echo "Release $SESSION_ARCHIVERS_TAG is published and immutable: GitHub takes no new" >&2
             echo "or replaced asset on it, and its tag cannot be reused." >&2
             echo "Release the next version instead." >&2
             exit 1
@@ -189,25 +189,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ steps.tag.outputs.tag }}
-          ACTION: ${{ steps.plan.outputs.action }}
-          DRAFT: ${{ steps.plan.outputs.draft }}
+          SESSION_ARCHIVERS_TAG: ${{ steps.tag.outputs.tag }}
+          SESSION_ARCHIVERS_ACTION: ${{ steps.plan.outputs.action }}
+          SESSION_ARCHIVERS_DRAFT: ${{ steps.plan.outputs.draft }}
         # `gh`, not a third-party action: it is preinstalled and maintained
         # by GitHub, and this job holds contents: write.
         run: |
-          case "$ACTION" in
+          case "$SESSION_ARCHIVERS_ACTION" in
             create)
-              gh release create "$TAG" --title "$TAG" --generate-notes \
+              gh release create "$SESSION_ARCHIVERS_TAG" --title "$SESSION_ARCHIVERS_TAG" --generate-notes \
                 dist/*.whl dist/SHA256SUMS ;;
-            upload) gh release upload "$TAG" dist/*.whl dist/SHA256SUMS ;;
+            upload) gh release upload "$SESSION_ARCHIVERS_TAG" dist/*.whl dist/SHA256SUMS ;;
             clobber)
-              echo "Release $TAG has assets; replacing them, as asked."
-              gh release upload "$TAG" dist/*.whl dist/SHA256SUMS --clobber ;;
+              echo "Release $SESSION_ARCHIVERS_TAG has assets; replacing them, as asked."
+              gh release upload "$SESSION_ARCHIVERS_TAG" dist/*.whl dist/SHA256SUMS --clobber ;;
             *)
-              echo "No publishing action decided for $TAG ('$ACTION')." >&2
+              echo "No publishing action decided for $SESSION_ARCHIVERS_TAG ('$SESSION_ARCHIVERS_ACTION')." >&2
               exit 1 ;;
           esac
-          if [ "$DRAFT" = true ]; then
-            gh release edit "$TAG" --draft=false
+          if [ "$SESSION_ARCHIVERS_DRAFT" = true ]; then
+            gh release edit "$SESSION_ARCHIVERS_TAG" --draft=false
           fi
-          echo "Published $TAG."
+          echo "Published $SESSION_ARCHIVERS_TAG."

@@ -398,7 +398,7 @@ def main():
                     f'{type(e).__name__}: {e}')
                 unreachable.add(each)
                 continue
-            log(f'manifest {store.manifest_key()}: '
+            log(f'manifest {store.manifest_key(args.dry_run)}: '
                 f'{len(each.load_manifest()):,} known stored objects')
 
         n_up, n_del, n_fail, n_skip = archive_projects(

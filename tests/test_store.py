@@ -29,6 +29,7 @@ import _util
 
 _STORE = _util.load_package_module("store")
 _SETTINGS = _util.load_package_module("settings")
+_DEPLOYED_IDS = _STORE.MACHINE_ID_SOURCES, _STORE.MACHINE_ID_FILE
 
 _BUCKET = "test-bucket"
 
@@ -66,36 +67,39 @@ def test_is_text_accepts_the_suffixes_the_archivers_upload_and_no_other(tmp):
 
 
 # --- machine identity ----------------------------------------------------------
+# `_util.runner` hands every test a machine with no OS id and its own id file.
 
-def test_machine_hash_is_stable_and_opaque(tmp):
-    """Opaque because the manifest object name must not leak the hostname;
-    per machine, so N machines write N manifests and never clobber each other."""
-    first = _STORE.machine_hash()
-    assert first == _STORE.machine_hash()
-    assert len(first) == 16
-    assert all(c in "0123456789abcdef" for c in first)
-    assert socket.gethostname() not in first
-    assert _STORE.manifest_key() == f"{_STORE.MANIFEST_PREFIX}/{first}.json"
+def _named(text):
+    return f"manifests/{hashlib.sha256(text.encode('utf-8')).hexdigest()[:16]}.json"
 
 
-def test_machine_hash_falls_back_to_the_hostname(tmp):
-    """Only Linux has /etc/machine-id; Windows and macOS take this leg."""
-    class _NoMachineId:
-        def __init__(self, *_a):
-            pass
+def test_the_id_is_the_os_one_else_one_kept_in_a_file_never_the_hostname(tmp):
+    """Per machine, so N machines write N manifests; never a hostname's
+    guessable hash. With no OS id (macOS, Windows) one is made once and kept."""
+    kept = Path(tmp) / "machine-id"
+    first = _STORE.manifest_key()
+    assert first == _STORE.manifest_key(dry_run=True) == _named(kept.read_text(encoding="utf-8"))
+    assert first != _named(socket.gethostname()) and len(kept.read_text(encoding="utf-8")) == 32
+    assert first == f"{_STORE.MANIFEST_PREFIX}/{_STORE.machine_hash()}.json"
+    _STORE.MACHINE_ID_SOURCES = (Path(tmp) / "absent", _write(Path(tmp) / "os", "os-id\n"))
+    assert _STORE.manifest_key() == _named("os-id")
+    assert _DEPLOYED_IDS == ((Path("/etc/machine-id"), Path("/var/lib/dbus/machine-id")),
+                             Path.home() / ".session-archivers" / "machine-id")
 
-        def read_text(self, **_kw):
-            raise OSError("no machine-id here")
 
-    original = _STORE.Path
+def test_an_id_another_archiver_kept_first_is_the_id(tmp):
+    """Two archivers starting at once must name one manifest."""
+    class _Rival:  # keeps its id between this archiver's read and its write
+        @staticmethod
+        def token_hex(_n):
+            _write(Path(tmp) / "machine-id", "rival")
+            return "mine"
+    original, _STORE.secrets = _STORE.secrets, _Rival
     try:
-        _STORE.Path = _NoMachineId
-        value = _STORE.machine_hash()
+        assert _STORE.manifest_key() == _named("rival")
     finally:
-        _STORE.Path = original
-    expected = hashlib.sha256(
-        socket.gethostname().encode("utf-8")).hexdigest()[:16]
-    assert value == expected
+        _STORE.secrets = original
+    assert os.listdir(tmp) == ["machine-id"], "a temporary file was left"
 
 
 # --- credential resolution -----------------------------------------------------
@@ -181,8 +185,8 @@ def test_a_store_only_ever_touches_the_bucket_it_was_given(tmp):
     dest.inventory()
     dest.upload_bytes(b"{}", "sessions/h/project.json")
     dest.save_manifest()
-    assert set(client.objects) == {"sessions/h/project.json",
-                                   _STORE.manifest_key()}
+    assert (set(client.objects), client.deletes) == (
+        {"sessions/h/project.json", _STORE.manifest_key()}, [])
     # Nothing in Store is module-level, so two can coexist in one process.
     claude_client = _util.FakeS3("claude")
     _STORE.Store(claude_client, "claude", [].append).upload_bytes(b"a", "k")
@@ -192,15 +196,38 @@ def test_a_store_only_ever_touches_the_bucket_it_was_given(tmp):
 
 # --- manifest round-trip --------------------------------------------------------
 
-def test_manifest_saves_and_loads_back_the_same_entries(tmp):
-    """The manifest is how a stored object is recognised as up to date. A
-    reader fetches it with get_object and json.loads, nothing else."""
+def test_a_hostname_named_manifest_is_read_until_the_new_one_is_saved(tmp):
+    """A machine with no OS id once named it by its hostname's hash. Its
+    entries carry over, so nothing re-uploads; the old object goes once the
+    new one is written, a failed delete at the next save. A reader fetches
+    the manifest with get_object and json.loads, nothing else."""
+    legacy = _named(socket.gethostname())
+    dest, client, said = _store()
+    client.objects = {legacy: b'{"k": [1, 2]}'}
+    client.fail_deletes.add(legacy)
+    for loaded in ({"k": [1, 2]}, {"k": [1, 2], "n": [3, 4]}):
+        dest.inventory()
+        assert dest.load_manifest() == loaded and dest.holds_legacy_manifest()
+        dest.manifest["n"] = [3, 4]
+        dest.save_manifest()
+        client.fail_deletes.clear()
+    key = _STORE.manifest_key()
+    assert json.loads(client.objects[key]) == {"k": [1, 2], "n": [3, 4]}
+    assert (legacy in client.objects, client.deletes, dest.holds_legacy_manifest()) == (False, [legacy], False)
+    assert said == [f"manifest saved: {key} (2 entries)", f"  legacy manifest delete failed: "
+                    f"{legacy}: delete refused: {legacy}", f"manifest saved: {key} (2 entries)"]
+
+
+def test_a_machine_with_an_os_id_leaves_a_hostname_named_manifest_alone(tmp):
+    """Its manifest name never changed: that object is another machine's."""
+    _STORE.MACHINE_ID_SOURCES = (_write(Path(tmp) / "os", "os-id"),)
     dest, client, _ = _store()
-    dest.manifest = {"a/b.jsonl.xz": [1234567890, 42]}
-    dest.save_manifest()
-    assert json.loads(client.objects[_STORE.manifest_key()]) == {
-        "a/b.jsonl.xz": [1234567890, 42]}
-    assert dest.load_manifest() == {"a/b.jsonl.xz": [1234567890, 42]}
+    client.objects = {_named(socket.gethostname()): b'{"k": [1, 2]}'}
+    for _ in range(2):  # run 2's inventory lists its own
+        dest.inventory()
+        assert dest.load_manifest() == {} and not dest.holds_legacy_manifest()
+        dest.save_manifest()
+    assert (client.deletes, sorted(client.objects)) == ([], sorted([_named(socket.gethostname()), _named("os-id")]))
 
 
 def test_an_absent_corrupt_or_wrong_shape_manifest_reads_as_empty(tmp):
@@ -276,17 +303,21 @@ def test_holds_needs_the_object_and_the_signature_of_the_current_bytes(tmp):
     assert not dest.holds(plain, "a/plain.bin"), "vanished"
 
 
-def test_holds_dir_is_true_only_while_every_file_is_stored_as_it_is(tmp):
-    """Keyed exactly as upload_dir keys them, nested paths included."""
-    dest, _, _ = _store()
+def test_upload_dir_keys_by_posix_relative_path_and_holds_dir_reads_them(tmp):
+    """The keys must be identical whichever OS uploaded them, nested paths
+    included; holds_dir is true only while every file is stored as it is."""
+    dest, client, _ = _store()
     root = Path(tmp) / "data"
     _write(root / "top.json", '{"a": 1}', days_old=2)
-    blob = _write(root / "nested" / "deep" / "blob.bin", _incompressible(4096),
-                  days_old=2)
+    blob = _write(root / "nested" / "deep" / "blob.bin", _incompressible(4096), days_old=2)
     assert not dest.holds_dir(root, "p/u/data")
     assert dest.upload_dir(root, "p/u/data") == 2
+    assert sorted(client.objects) == ["p/u/data/nested/deep/blob.bin", "p/u/data/top.json.xz"]
     assert dest.holds_dir(root, "p/u/data")
     assert not dest.holds_dir(root, "p/u/other")
+    assert dest.upload_dir(root, "p/u/data") == 0  # objects uploaded, not visited
+    (Path(tmp) / "empty").mkdir()
+    assert dest.upload_dir(Path(tmp) / "empty", "p") == 0 and len(client.objects) == 2
     _write(blob, _incompressible(4096)[::-1], days_old=1)  # same size
     assert not dest.holds_dir(root, "p/u/data"), "one file changed since upload"
     dest.upload_dir(root, "p/u/data")
@@ -423,6 +454,7 @@ def test_a_dry_run_puts_nothing_and_names_what_a_real_run_stores(tmp):
     compressing it, which a preview skips, so the size stated is the input's.
     What it would upload counts as held: it previews a real run's deletions."""
     dest, client, said = _store(dry_run=True)
+    dest.remote = {_named(socket.gethostname()): 2}
     text = _write(Path(tmp) / "wire.jsonl", "x\n" * 1000)
     root = Path(tmp) / "data"
     _write(root / "blob.bin", _incompressible(4096))
@@ -438,16 +470,18 @@ def test_a_dry_run_puts_nothing_and_names_what_a_real_run_stores(tmp):
         assert dest.upload_dir(root, "p") == 2
     finally:
         _STORE.lzma.compress = original
-    assert dest.upload_bytes(b"12345", "k")
+    assert dest.upload_bytes(b"12345", "k") and dest.holds_legacy_manifest()
     dest.save_manifest()
-    assert (client.puts, dest.manifest) == ([], {})
+    assert (client.puts, client.deletes, dest.manifest) == ([], [], {})
+    assert not (Path(tmp) / "machine-id").exists(), "a dry run kept an id"
     assert sorted(said) == sorted([
         "  DRY upload k/wire.jsonl.xz "
         "(2,000 B uncompressed; compressed size not computed)",
         "  DRY upload p/blob.bin or p/blob.bin.xz "
         "(4,096 B uncompressed; stored form undetermined until upload)",
         f"  DRY upload p/old.jsonl.xz ({packed.stat().st_size:,} B)",
-        "  DRY upload k (5 B)", f"  DRY put manifest {_STORE.manifest_key()} (0 entries)"])
+        "  DRY upload k (5 B)", f"  DRY put manifest {_STORE.manifest_key(dry_run=True)} (0 entries)",
+        f"  DRY delete legacy manifest {_named(socket.gethostname())}"])
     assert dest.holds(text, "k/wire.jsonl")
     assert dest.holds_dir(root, "p")
     other = _write(Path(tmp) / "other.jsonl", "y\n")
@@ -456,46 +490,29 @@ def test_a_dry_run_puts_nothing_and_names_what_a_real_run_stores(tmp):
 
 # --- stale twins --------------------------------------------------------------------
 
-def test_flipping_to_compressed_deletes_the_plain_twin(tmp):
-    """Otherwise ingest sees one transcript under two keys."""
-    dest, client, _ = _store()
-    src = _write(Path(tmp) / "blob.bin", _incompressible(4096))
-    dest.upload_file(src, "k/blob.bin")
-    assert dest.remote["k/blob.bin"] == 4096
-    _write(src, b"\0" * 8192)
-    assert dest.upload_file(src, "k/blob.bin")
-    assert client.deletes == ["k/blob.bin"]
-    assert "k/blob.bin" not in dest.remote
-    assert "k/blob.bin" not in client.objects
-    assert "k/blob.bin.xz" in client.objects
-    assert dest.manifest == {"k/blob.bin.xz": _sig(src)}
-
-
-def test_flipping_to_plain_deletes_the_compressed_twin_and_its_signature(tmp):
-    dest, client, _ = _store()
-    src = _write(Path(tmp) / "blob.bin", b"\0" * 8192)
-    dest.upload_file(src, "k/blob.bin")
-    assert "k/blob.bin.xz" in dest.manifest
-    _write(src, _incompressible(4096))
-    assert dest.upload_file(src, "k/blob.bin")
-    assert client.deletes == ["k/blob.bin.xz"]
-    assert dest.manifest == {"k/blob.bin": _sig(src)}
-    assert "k/blob.bin.xz" not in dest.remote
-    assert client.objects["k/blob.bin"] == _incompressible(4096)
-
-
-def test_a_failed_twin_delete_is_logged_and_the_upload_still_counts(tmp):
-    """Losing the delete leaves a duplicate; losing the upload loses data."""
-    dest, client, said = _store()
-    src = _write(Path(tmp) / "blob.bin", _incompressible(4096))
-    dest.upload_file(src, "k/blob.bin")
-    client.fail_deletes.add("k/blob.bin")
-    _write(src, b"\0" * 8192)
-    assert dest.upload_file(src, "k/blob.bin")
-    assert any("stale-twin delete failed: k/blob.bin" in line for line in said)
-    assert "k/blob.bin.xz" in client.objects
-    # The twin outlived its delete, but not its signature: its bytes are old.
-    assert dest.manifest == {"k/blob.bin.xz": _sig(src)}
+def test_flipping_form_deletes_the_twin_and_its_signature_or_logs_why_not(tmp):
+    """Otherwise ingest sees one transcript under two keys. Losing the delete
+    leaves a duplicate; losing the upload loses data, so the upload counts.
+    A twin that outlives its delete loses its signature: its bytes are old."""
+    plain, packed = _incompressible(4096), b"\0" * 8192
+    for first, then, twin, kept, refused in (
+            (plain, packed, "k/blob.bin", "k/blob.bin.xz", False),
+            (packed, plain, "k/blob.bin.xz", "k/blob.bin", False),
+            (plain, packed, "k/blob.bin", "k/blob.bin.xz", True)):
+        dest, client, said = _store()
+        src = _write(Path(tmp) / "blob.bin", first)
+        dest.upload_file(src, "k/blob.bin")
+        assert twin in dest.manifest and dest.remote[twin] == len(client.objects[twin])
+        if refused:
+            client.fail_deletes.add(twin)
+        assert dest.upload_file(_write(src, then), "k/blob.bin")
+        stored = client.objects[kept]
+        assert (lzma.decompress(stored) if kept.endswith(".xz") else stored) == then
+        assert (client.deletes, twin in client.objects, twin in dest.remote) == (
+            [] if refused else [twin], refused, refused)
+        assert dest.manifest == {kept: _sig(src)}
+        assert [line for line in said if "delete failed" in line] == (
+            [f"  stale-twin delete failed: {twin}: delete refused: {twin}"] if refused else [])
 
 
 # --- upload_bytes --------------------------------------------------------------------
@@ -509,23 +526,6 @@ def test_upload_bytes_stores_the_body_and_records_what_it_stored(tmp):
     assert dest.remote["sessions/h/project.json"] == 5
     assert not dest.upload_bytes(b"12345", "sessions/h/project.json")
     assert client.puts == ["sessions/h/project.json"]
-
-
-# --- upload_dir -----------------------------------------------------------------------
-
-def test_upload_dir_keys_every_file_by_its_posix_relative_path(tmp):
-    """The keys must be identical whichever OS uploaded them."""
-    dest, client, _ = _store()
-    root = Path(tmp) / "data"
-    _write(root / "top.json", '{"a": 1}')
-    _write(root / "nested" / "deep" / "note.txt", "hello")
-    assert dest.upload_dir(root, "p/u/data") == 2
-    assert sorted(client.objects) == ["p/u/data/nested/deep/note.txt.xz",
-                                      "p/u/data/top.json.xz"]
-    assert dest.upload_dir(root, "p/u/data") == 0  # objects uploaded, not visited
-    (Path(tmp) / "empty").mkdir()
-    assert dest.upload_dir(Path(tmp) / "empty", "p") == 0
-    assert len(client.objects) == 2
 
 
 if __name__ == "__main__":

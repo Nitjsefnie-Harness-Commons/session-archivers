@@ -398,7 +398,7 @@ def main():
         log(f'remote inventory: {len(dest.remote):,} objects in bucket {BUCKET!r}')
 
         uploaded, deleted, failed, skipped = archive_rollouts(dest, cutoff)
-        if uploaded and not args.dry_run:
+        if (uploaded or dest.holds_legacy_manifest()) and not args.dry_run:
             dest.save_manifest()
         log(f'done: uploaded={uploaded} deleted={deleted} '
             f'failed={failed} skipped={skipped}')

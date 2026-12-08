@@ -409,7 +409,7 @@ def main():
         dest = store.Store(store.client(), BUCKET, log, args.dry_run)
         log(f'remote inventory: {len(dest.inventory()):,} objects '
             f'in bucket {BUCKET!r}')
-        log(f'manifest {store.manifest_key()}: '
+        log(f'manifest {store.manifest_key(args.dry_run)}: '
             f'{len(dest.load_manifest()):,} known stored objects')
 
         up_sess, del_sess, fail_sess = archive_sessions(dest, cutoff)

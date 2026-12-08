@@ -85,6 +85,16 @@ refuses to run when `sessions/` is missing or cannot be listed, and skips the
 run when a Codex writer holds the database for more than 30 seconds. Neither
 case changes the exit code.
 
+Each bucket holds one manifest per machine, `manifests/<id>.json`, which
+records what that machine has stored; `<id>` is a truncated SHA-256 of the
+machine's own id. That is `/etc/machine-id` or `/var/lib/dbus/machine-id` where
+the OS keeps one, and otherwise a random id the first real run generates and
+keeps in `~/.session-archivers/machine-id` (a dry run writes none). Deleting
+that file gives the machine a new manifest, and every file still on disk
+uploads again. Earlier releases named the manifest of a machine with no OS id
+by its hostname's hash instead; the first run since reads that one, so nothing
+uploads again, and deletes it once the manifest is saved under its new name.
+
 ## Configuration
 
 No credential is ever written into the source — this repository is public, and

@@ -83,16 +83,17 @@ The Codex archiver keeps a rollout whose thread-writer lock a live Codex
 process still holds, however old it is. It archives
 `~/.codex/archived_sessions/` too, filing each rollout there under the key it
 would have in `sessions/`, and never deletes one there, whatever its age:
-Codex unarchives a thread by moving its rollout back into `sessions/`. When
-one key has more than one rollout on disk, such as a thread's file in
-`sessions/` and another in `archived_sessions/` after a move that stopped
-part way, it stores only the newest by modification time, the `sessions/` one
-on a tie, and deletes none of them. A rollout Codex has compressed to
-`.jsonl.zst` is stored as the JSONL it inflates to, under the key its `.jsonl`
-form has, so a thread already archived is not stored twice. Where a `.jsonl`
-and its `.jsonl.zst` are both on disk, the archiver does what Codex does and
-reads the `.jsonl`: it stores that one, leaves the `.zst` untouched, and
-deletes neither while both exist. A `.zst` that will not inflate, or that a
+Codex unarchives a thread by moving its rollout back into `sessions/`. A
+rollout Codex has compressed to `.jsonl.zst` is stored as the JSONL it
+inflates to, under the key its `.jsonl` form has, so a thread already archived
+is not stored twice. Where a `.jsonl` and its `.jsonl.zst` are both in one
+directory, the archiver does what Codex does and reads the `.jsonl`: it stores
+that one, leaves the `.zst` untouched, and deletes neither while both exist.
+Any other rollouts that share a key, such as a thread's file in `sessions/`
+and another in `archived_sessions/` after a move that stopped part way, are
+stored once, from the newest by modification time (the `sessions/` one on a
+tie), and none of them is deleted while another is on disk; a stale
+`sessions/` one is logged as kept. A `.zst` that will not inflate, or that a
 Python built without `compression.zstd` cannot read, is kept, logged and
 counted as a failure. After the rollout pass it also prunes
 `~/.codex/thread_history_1.sqlite`, Codex's rebuildable projection of the

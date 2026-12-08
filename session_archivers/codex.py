@@ -50,7 +50,8 @@ Flags:
   --days N    retention threshold for the delete gate (default 3)
   --dry-run   preview every action; no R2 puts, no local removals
 
-Exit code: 0 on success, 1 if any upload failed.
+Exit code: 1 if a .zst would not inflate, an upload (not the manifest) failed
+or the run raised, else 0.
 '''
 
 # Cross-platform: must work on Linux AND Windows. No POSIX-only calls without

@@ -4,8 +4,7 @@
 Designed to run hourly via cron.
 
 Behaviour per run:
-1. Acquire single-instance lock. If a previous run still holds it, exit
-   silently.
+1. Acquire single-instance lock. If a previous run still holds it, exit 0.
 2. Sweep kimi-local stale paths (files older than DAYS):
    ~/.kimi/logs/*, ~/.kimi/telemetry/*
 3. For every session under ~/.kimi/sessions/<session_hash>/<uuid>/:
@@ -27,7 +26,7 @@ Flags:
   --days N    retention threshold for the delete gate (default 3)
   --dry-run   preview every action; no R2 puts, no local removals
 
-Exit code: 0 on success, 1 if any upload failed.
+Exit code: 1 if `failures=` > 0 or the run raised, else 0.
 '''
 
 # Cross-platform: must work on Linux AND Windows. No POSIX-only calls without a

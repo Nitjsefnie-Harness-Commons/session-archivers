@@ -4,8 +4,8 @@ The three archivers once carried a copy each, and a suite that proved one
 thing three times. One implementation, one suite.
 
 It never reaches the network. `store.client()` is the only place a real boto3
-client is built, and nothing here calls it: every test constructs a `Store`
-around the in-memory stub in `_util.FakeS3`.
+client is built; one test reads its endpoint, which sends nothing, and every
+`Store` here wraps the stub in `_util.FakeS3`.
 
 What is asserted is the VALUE -- which key an object landed under, what bytes
 come back out of it, what the manifest recorded. A stub can make "an upload
@@ -101,7 +101,8 @@ def test_machine_hash_falls_back_to_the_hostname(tmp):
 # --- credential resolution -----------------------------------------------------
 
 _R2_KEYS = ("R2_ACCOUNT_ID", "CLOUDFLARE_ACCOUNT_ID", "R2_ACCESS_KEY_ID",
-            "R2_SECRET_ACCESS_KEY")
+            "R2_SECRET_ACCESS_KEY", "R2_JURISDICTION")
+_TOKEN = {"R2_ACCESS_KEY_ID": "ak", "R2_SECRET_ACCESS_KEY": "sk"}
 
 
 class _Deployment:
@@ -140,29 +141,28 @@ class _Deployment:
         return False
 
 
-def test_r2_config_returns_the_configured_triple(tmp):
-    """Falling back to the Cloudflare account: the R2 bucket lives in that
-    account, so one value, not two that drift."""
-    with _Deployment(tmp, R2_ACCOUNT_ID="acct-1", R2_ACCESS_KEY_ID="ak",
-                     R2_SECRET_ACCESS_KEY="sk"):
-        assert _STORE.r2_config() == ("acct-1", "ak", "sk")
-    with _Deployment(tmp, CLOUDFLARE_ACCOUNT_ID="cf-acct",
-                     R2_ACCESS_KEY_ID="ak", R2_SECRET_ACCESS_KEY="sk"):
-        assert _STORE.r2_config()[0] == "cf-acct"
+def test_r2_config_and_the_client_endpoint_built_from_it(tmp):
+    """The Cloudflare account is the fallback: the bucket lives in it, so one
+    value, not two that drift. An account id already carrying its
+    jurisdiction keeps working."""
+    for present, account, host in (
+            ({"R2_ACCOUNT_ID": "acct-1"}, "acct-1", "acct-1"),
+            ({"CLOUDFLARE_ACCOUNT_ID": "cf-acct"}, "cf-acct", "cf-acct"),
+            ({"R2_ACCOUNT_ID": "acct-1", "R2_JURISDICTION": "eu"}, "acct-1", "acct-1.eu"),
+            ({"R2_ACCOUNT_ID": "acct-1", "R2_JURISDICTION": ""}, "acct-1", "acct-1"),
+            ({"R2_ACCOUNT_ID": "acct-1.eu"}, "acct-1.eu", "acct-1.eu")):
+        with _Deployment(tmp, **present, **_TOKEN):
+            assert _STORE.r2_config() == (account, "ak", "sk"), present
+            assert _STORE.client().meta.endpoint_url == (
+                f"https://{host}.r2.cloudflarestorage.com"), present
 
 
 def test_r2_config_refuses_to_run_half_configured(tmp):
     """Uploading nowhere silently is worse than not starting."""
-    cases = (
-        ("CLOUDFLARE_ACCOUNT_ID", {"R2_ACCESS_KEY_ID": "ak",
-                                   "R2_SECRET_ACCESS_KEY": "sk"}),
-        ("R2_ACCESS_KEY_ID", {"R2_ACCOUNT_ID": "a",
-                              "R2_SECRET_ACCESS_KEY": "sk"}),
-        ("R2_SECRET_ACCESS_KEY", {"R2_ACCOUNT_ID": "a",
-                                  "R2_ACCESS_KEY_ID": "ak"}),
-    )
-    for missing, present in cases:
-        with _Deployment(tmp, **present):
+    full = {"R2_ACCOUNT_ID": "a", **_TOKEN}
+    for missing, dropped in (("CLOUDFLARE_ACCOUNT_ID", "R2_ACCOUNT_ID"),
+                             ("R2_ACCESS_KEY_ID",) * 2, ("R2_SECRET_ACCESS_KEY",) * 2):
+        with _Deployment(tmp, **{k: v for k, v in full.items() if k != dropped}):
             try:
                 _STORE.r2_config()
             except SystemExit as e:

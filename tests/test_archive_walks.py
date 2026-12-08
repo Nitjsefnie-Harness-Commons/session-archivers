@@ -1284,7 +1284,7 @@ def test_codex_prune_prunes_every_thread_when_the_sessions_dir_is_empty(tmp):
 
 
 def test_codex_prune_refuses_when_a_rollout_root_cannot_be_listed(tmp):
-    """A root missing or not a directory hides its rollouts; so does the locks dir."""
+    """A root missing or not a directory hides its rollouts; so does a non-directory locks path."""
     for name, is_file in (("SESSIONS_DIR", False), ("SESSIONS_DIR", True),
                           ("ARCHIVED_SESSIONS_DIR", True), ("WRITER_LOCKS_DIR", True)):
         dirs = _home_with_db(Path(tmp) / f"{name}-{is_file}", [_thread_id(1)])
@@ -1310,7 +1310,7 @@ def test_codex_prune_refuses_when_a_walked_dir_cannot_be_listed(tmp):
                 _util.skip("this user can list a mode-000 directory (root, or Windows)")
             said = _prune(dirs)
         finally:
-            os.chmod(hidden, 0o755)
+            os.chmod(hidden, 0o700)
         assert _threads_in(dirs["THREAD_HISTORY_DB"], "thread_items") == [
             _thread_id(1)], name
         assert any("thread history: not pruned" in line for line in said), (name, said)

@@ -66,7 +66,10 @@ independent of it. A stale session or uploaded file is removed only once
 the bucket verifiably holds every file in it, in every bucket the session
 was filed under; one that does not stays, and the run logs why:
 `kept, not verified in the bucket`, a failed upload, or a bucket it could
-not list.
+not list. The Claude archiver counts each bucket it cannot list as one
+failure and names those buckets at the end of its closing line
+(`done — … failures=2 skipped_unknown=0 unreachable=zai,local`); a run whose
+closing line counts any failure exits 1.
 
 The Codex archiver keeps a rollout whose thread-writer lock a live Codex
 process still holds, however old it is. It uploads every rollout in

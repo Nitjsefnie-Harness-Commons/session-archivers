@@ -909,39 +909,39 @@ def test_claude_main_files_each_provider_into_its_own_bucket(tmp):
         assert f"p/{uuid}/{uuid}.jsonl.xz" not in client.objects
     for each in (client, zai_client, local_client, openrouter_client):
         assert _STORE.manifest_key() in each.objects
-    assert "done — uploaded=4 deleted=0 failures=0 skipped_unknown=0" in out
+    assert "done — uploaded=4 deleted=0 failures=0 skipped_unknown=0\n" in out
 
 
 def test_claude_main_survives_a_bucket_it_cannot_list(tmp):
-    """A missing bucket is logged by name and sent nothing, manifest
-    included. Every session (a transcript, an orphan dir) still reaches every
-    bucket it can; each routed to missing buckets (two, here) counts ONE
-    failure and stays on disk, and a run no session routes there exits 0."""
+    """A missing bucket is logged by name, sent nothing (manifest included),
+    counts one failure and is named on the done line, in store order. Each
+    session (a transcript, an orphan dir) still reaches every bucket it can;
+    one routed to missing buckets counts ONE failure and stays on disk."""
     models = ("claude-opus-5", "bonsai-2-27b", "deepseek/deepseek-v4.1-flash")
-    for routed, deleted, failures in ((models[:1], 2, 0), (models, 0, 2)):
-        home = Path(tmp) / str(len(routed))
+    buckets = (_BUCKET, _ZAI_BUCKET, _LOCAL_BUCKET, _OPENROUTER_BUCKET)
+    for routed, refused, uploaded, deleted, failures in (
+            (models[:1], buckets[3:], 3, 2, 1), (models, buckets[2:], 3, 0, 4),
+            (models, buckets, 0, 0, 6)):
+        home = Path(tmp) / str(len(refused))
         jsonl = _write(home / "projects" / "p" / "u.jsonl", _session_for(*routed),
                        days_old=10)
         _write(home / "projects" / "p" / "u" / "blob.json", "{}")
         orphan = home / "projects" / "p" / "o"
         _write(orphan / "wire.jsonl", _session_for(*routed))
         _age(orphan, 10)
-        client, *refused = (_util.FakeS3(bucket) for bucket in
-                            (_BUCKET, _LOCAL_BUCKET, _OPENROUTER_BUCKET))
-        code, out = _claude_main(home, [], client, local_client=refused[0],
-                                 openrouter_client=refused[1],
-                                 refused=(_LOCAL_BUCKET, _OPENROUTER_BUCKET))
-        assert code == (1 if failures else 0), routed
-        assert set(client.objects) == {_STORE.manifest_key(), "p/u/u.jsonl.xz",
-                                       "p/u/data/blob.json.xz",
-                                       "p/o/data/wire.jsonl.xz"}, routed
-        assert [fake.puts for fake in refused] == [[], []], routed
-        assert jsonl.exists() == orphan.exists() == (not deleted), routed
-        for bucket in (_LOCAL_BUCKET, _OPENROUTER_BUCKET):
-            assert f"bucket {bucket!r} unreachable: ClientError" in out, routed
-        assert out.count("known stored objects") == 2, routed  # claude, zai only
-        assert (f"done — uploaded=3 deleted={deleted} failures={failures} "
-                "skipped_unknown=0") in out, routed
+        fakes = [_util.FakeS3(bucket) for bucket in buckets]
+        code, out = _claude_main(home, [], fakes[0], refused=refused, zai_client=fakes[1],
+                                 local_client=fakes[2], openrouter_client=fakes[3])
+        assert code == 1, refused
+        assert not uploaded or set(fakes[0].objects) == {
+            _STORE.manifest_key(), "p/u/u.jsonl.xz", "p/u/data/blob.json.xz",
+            "p/o/data/wire.jsonl.xz"}, refused
+        assert not any(fake.puts for fake in fakes if fake.bucket in refused), refused
+        assert jsonl.exists() == orphan.exists() == (not deleted), refused
+        assert all(f"bucket {b!r} unreachable: ClientError" in out for b in refused)
+        assert out.count("known stored objects") == 4 - len(refused), refused
+        assert (f"done — uploaded={uploaded} deleted={deleted} failures={failures} "
+                f"skipped_unknown=0 unreachable={','.join(refused)}\n") in out, refused
 
 
 # --- codex ---------------------------------------------------------------------------

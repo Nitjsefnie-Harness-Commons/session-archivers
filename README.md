@@ -96,6 +96,7 @@ values are read at call time, so importing a module never demands them:
 | `R2_ACCESS_KEY_ID` | R2 API token access key |
 | `R2_SECRET_ACCESS_KEY` | R2 API token secret |
 | `R2_ACCOUNT_ID` | account that owns the bucket; falls back to `CLOUDFLARE_ACCOUNT_ID`, because it is the same account |
+| `R2_JURISDICTION` | optional; the R2 jurisdiction (`eu`, `fedramp`, …) the buckets were created under, selecting the jurisdiction endpoint; unset uses the default endpoint |
 | `R2_BUCKET_CLAUDE` / `R2_BUCKET_KIMI` / `R2_BUCKET_CODEX` | destination buckets, defaulting to `claude` / `kimi` / `codex` |
 | `R2_BUCKET_ZAI` | destination bucket for GLM transcripts the Claude archiver finds, defaulting to `zai` |
 | `R2_BUCKET_LOCAL` | destination bucket for transcripts served by an inference server on your own hardware (llama.cpp or any other), defaulting to `local`; `R2_BUCKET_LLAMA`, its earlier name, is read when this one is unset |
@@ -192,15 +193,15 @@ Five suites, one per seam, and only four of them move that number:
 | `test_package_contract.py` | Reads the package as TEXT and parses its ASTs — no credential literal ships, the wheel promises what it promises. Deliberately never imports the code, so it contributes nothing to line coverage. |
 
 The whole suite stays off the network. `store.client()` is the only place a
-real boto3 client is built and nothing in the suite calls it: every test
-constructs a `Store` around the in-memory stub in `tests/_util.py`, which
-answers the four S3 operations the archivers actually use and raises on
-anything else — including a request against a bucket other than the one the
-Store was given.
+real boto3 client is built, and the one test that builds one only reads its
+endpoint, which sends no request. Every `Store` the suite constructs wraps the
+in-memory stub in `tests/_util.py`, which answers the four S3 operations the
+archivers actually use and raises on anything else — including a request
+against a bucket other than the one the Store was given.
 
 What is left uncovered is the Windows `msvcrt` leg of the single-instance
-lock, the `boto3.client(...)` call itself, and the handful of `OSError`
-branches that need an unwritable filesystem to reach.
+lock and the handful of `OSError` branches that need an unwritable filesystem
+to reach.
 
 ### CI
 

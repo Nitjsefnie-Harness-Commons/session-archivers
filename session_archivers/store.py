@@ -128,9 +128,11 @@ def client():
     network.
     '''
     account, access_key, secret_key = r2_config()
+    jurisdiction = setting('R2_JURISDICTION')
+    host = f'{account}.{jurisdiction}' if jurisdiction else account
     return boto3.client(
         's3',
-        endpoint_url=f'https://{account}.r2.cloudflarestorage.com',
+        endpoint_url=f'https://{host}.r2.cloudflarestorage.com',
         aws_access_key_id=access_key,
         aws_secret_access_key=secret_key,
         config=Config(signature_version='s3v4'),

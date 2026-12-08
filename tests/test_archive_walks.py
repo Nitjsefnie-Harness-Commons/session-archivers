@@ -806,36 +806,24 @@ def test_claude_rescans_a_grown_session_that_gained_a_family(tmp):
     assert f"p/{uuid}/{uuid}.jsonl.xz" in client.objects
 
 
-def test_claude_reuses_the_cache_for_an_unchanged_session(tmp):
-    """Same size as last scan, families already known: the cache wins."""
+def test_claude_reuses_the_cache_and_saves_only_the_sessions_it_saw(tmp):
+    """Same size as last scan: the cache answers, a cached skip included, where
+    a rescan would route both elsewhere. The save keeps both entries and drops
+    one for a session gone from disk, though nothing was rescanned."""
     projects = Path(tmp) / "projects"
-    uuid = "zz08-cache"
-    body = _session_for("glm-5.3-flash")
-    _write(projects / "p" / f"{uuid}.jsonl", body)
-    cache = Path(tmp) / "providers.json"
-    cache.write_text(json.dumps(
-        {"format": 4, "entries": {"p/zz08-cache": [len(body), ["zai"], []]}}))
-    dest, zai, client, zai_client, _ = _dests()
-    assert _claude_walk(tmp, dest, zai, _cutoff(1)) == (1, 0, 0, 0)
-    assert f"p/{uuid}/{uuid}.jsonl.xz" in zai_client.objects
-    assert client.objects == {}
-
-
-def test_claude_reuses_a_cached_skip_for_an_unchanged_unknown_session(tmp):
-    """Unknown last time and byte-identical since: skip again, no rescan."""
-    projects = Path(tmp) / "projects"
-    uuid = "zz09-quiet"
-    body = _session_for("mystery-model-7b")
-    _write(projects / "p" / f"{uuid}.jsonl", body)
-    cache = Path(tmp) / "providers.json"
-    cache.write_text(json.dumps(
-        {"format": 4,
-         "entries": {"p/zz09-quiet": [len(body), [],
-                                      ["mystery-model-7b"]]}}))
+    body, quiet = _session_for("claude-opus-5"), _session_for("glm-5.3-flash")
+    _write(projects / "p" / "zz08-cache.jsonl", body)
+    _write(projects / "p" / "zz09-quiet.jsonl", quiet)
+    kept = {"p/zz08-cache": [len(body), ["zai"], []],
+            "p/zz09-quiet": [len(quiet), [], ["mystery-model-7b"]]}
+    cache = _write(Path(tmp) / "providers.json", json.dumps(
+        {"format": 4, "entries": {**kept, "p/gone": [9, ["claude"], []]}}))
     dest, zai, client, zai_client, said = _dests()
-    assert _claude_walk(tmp, dest, zai, _cutoff(1)) == (0, 0, 0, 1)
-    assert client.objects == {} and zai_client.objects == {}
+    assert _claude_walk(tmp, dest, zai, _cutoff(1)) == (1, 0, 0, 1)
+    assert list(zai_client.objects) == ["p/zz08-cache/zz08-cache.jsonl.xz"]
+    assert client.objects == {}
     assert any("skipped unknown-model session" in line for line in said)
+    assert json.loads(cache.read_text(encoding="utf-8"))["entries"] == kept
 
 
 def test_claude_rescans_an_old_format_cache_entry(tmp):
@@ -872,14 +860,17 @@ def test_claude_rescans_a_session_that_shrank_below_its_cached_size(tmp):
 
 
 def test_claude_persists_the_provider_cache_on_a_real_run_only(tmp):
+    stale = json.dumps({"format": 4, "entries": {"p/gone": [9, [], []]}})
     for dry_run in (True, False):
         home = Path(tmp) / str(dry_run)
         _write(home / "projects" / "p" / "zz10.jsonl", _session_body(_glm_entries()))
         cache = home / "providers.json"
+        if dry_run:  # with a prune pending, which a dry run must not write
+            _write(cache, stale)
         dest, zai, _, _, _ = _dests(dry_run=dry_run)
         assert _claude_walk(home, dest, zai, _cutoff(1)) == (1, 0, 0, 0)
         if dry_run:
-            assert not cache.exists()
+            assert cache.read_text(encoding="utf-8") == stale, "a dry run wrote"
             continue
         saved = json.loads(cache.read_text(encoding="utf-8"))
         assert saved["format"] == 4

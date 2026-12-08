@@ -1097,7 +1097,7 @@ def test_codex_publishes_one_marker_per_project_not_per_rollout(tmp):
 
 def test_codex_main_archives_and_saves_the_manifest(tmp):
     """Saved with nothing uploaded too while its hostname-named one waits to
-    go, never by an idle run."""
+    go, never by an idle run; a failed save is logged and the prune runs."""
     sessions = Path(tmp) / "sessions"
     _rollout(sessions, "21", "1-2-3-4-5", {"session_id": "t", "cwd": "/proj"})
     client = _util.FakeS3(_BUCKET)
@@ -1107,12 +1107,13 @@ def test_codex_main_archives_and_saves_the_manifest(tmp):
     assert f"sessions/{_CODEX.project_hash('/proj')}/t/wire.jsonl.xz" in client.objects
     assert _STORE.manifest_key() in client.objects
     assert "uploaded=2 deleted=0 failed=0 skipped=0" in out
-    for legacy, refused, writes in ((True, False, 1), (False, False, 0)):
+    for legacy, refused, writes in ((True, False, 1), (False, False, 0), (True, True, 0)):
         client.objects.update({_LEGACY: b"{}"} if legacy else {})
         client.fail_puts.update([_STORE.manifest_key()] if refused else [])
         puts = len(client.puts)
         code, out = _run_main(_CODEX, tmp, ["archive-codex-sessions"], client, SESSIONS_DIR=sessions)
         assert (code, len(client.puts) - puts, _LEGACY in client.objects) == (0, writes, refused), legacy
+    assert out.index("manifest save failed") < out.rindex("thread history:")
 
 
 def test_codex_main_returns_one_when_an_upload_failed(tmp):

@@ -75,7 +75,11 @@ The Codex archiver keeps a rollout whose thread-writer lock a live Codex
 process still holds, however old it is. It uploads every rollout in
 `~/.codex/archived_sessions/` too, under the key it would have in `sessions/`,
 and never deletes one there, whatever its age: Codex unarchives a thread by
-moving its rollout back into `sessions/`. After the rollout pass it also prunes
+moving its rollout back into `sessions/`. A rollout Codex has compressed to
+`.jsonl.zst` is stored as the JSONL it inflates to, under the key its `.jsonl`
+form has, so a thread already archived is not stored twice. One that will not
+inflate, or that a Python built without `compression.zstd` cannot read, is
+kept, logged and counted as a failure. After the rollout pass it also prunes
 `~/.codex/thread_history_1.sqlite`, Codex's rebuildable projection of the
 rollouts. Codex cannot read a thread's rows there once the rollout is gone,
 and nothing else deletes them. The prune keeps every thread that has a rollout

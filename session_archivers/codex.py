@@ -8,8 +8,9 @@ Designed to run hourly via cron. Behaviour per run:
 1. Acquire single-instance lock. If a previous run still holds it, exit
    silently.
 2. For every rollout under ~/.codex/sessions/YYYY/MM/DD/ or
-   ~/.codex/archived_sessions/, read its session_meta head, derive its
-   key, upload (skipped while its manifest signature matches).
+   ~/.codex/archived_sessions/, .jsonl or the .jsonl.zst Codex compresses
+   an old one to, read its session_meta head, derive its key, upload the
+   JSONL (skipped while its manifest signature matches).
 3. Publish one sessions/<hash>/project.json marker per project so the
    dashboard can show a path instead of a hash.
 4. Delete a sessions/ rollout once the bucket verifiably holds it AND it
@@ -116,14 +117,30 @@ def rollout_uuid(path):
     return '-'.join(parts[-5:]) if len(parts) >= 5 else stem
 
 
+def _zstd():
+    '''Imported only for a .zst rollout, so a Python built without
+    compression.zstd still archives every .jsonl one.'''
+    import compression.zstd  # pylint: disable=import-outside-toplevel
+    return compression.zstd
+
+
+def _rollout_bytes(path):
+    '''The JSONL a rollout holds: a .zst one inflated.'''
+    data = path.read_bytes()
+    return _zstd().decompress(data) if path.name.endswith('.zst') else data
+
+
 def read_session_meta(path):
     '''First session_meta payload in a rollout, or None.
 
-    Only the head of the file is read: session_meta is the opening record,
-    and a rollout can be 20MB.
+    Only the head of the file is read, a .zst one inflated as it streams:
+    session_meta is the opening record, and a rollout can be 20MB. A .zst
+    one that will not inflate raises rather than reading as None.
     '''
+    zst = Path(path).name.endswith('.zst')
     try:
-        with open(path, 'r', encoding='utf-8', errors='replace') as fh:
+        with (_zstd().open(path, 'rt', encoding='utf-8', errors='replace') if zst
+              else open(path, 'r', encoding='utf-8', errors='replace')) as fh:
             for _ in range(64):
                 line = fh.readline()
                 if not line:
@@ -164,11 +181,15 @@ def rollout_key(path, meta):
     return f'{prefix}/wire.jsonl'
 
 
+def _rollouts(root, pattern):
+    return sorted(p for tail in ('', '.zst') for p in root.glob(pattern + tail))
+
+
 def find_rollouts():
-    '''Every rollout on this machine: sessions/ then the flat
-    archived_sessions/, each oldest first.'''
-    return (sorted(SESSIONS_DIR.glob('**/rollout-*.jsonl'))
-            + sorted(ARCHIVED_SESSIONS_DIR.glob('rollout-*.jsonl')))
+    '''Every rollout on this machine, .jsonl or .jsonl.zst: sessions/ then
+    the flat archived_sessions/, each oldest first.'''
+    return (_rollouts(SESSIONS_DIR, '**/rollout-*.jsonl')
+            + _rollouts(ARCHIVED_SESSIONS_DIR, 'rollout-*.jsonl'))
 
 
 def writer_lock_held(thread_id):
@@ -350,7 +371,13 @@ def archive_rollouts(dest, cutoff):
     projects = {}
 
     for path in find_rollouts():
-        meta = read_session_meta(path)
+        try:
+            meta = read_session_meta(path)
+        except Exception as e:  # pylint: disable=broad-except
+            # A .zst that will not inflate: kept, and the run fails.
+            dest.log(f'unreadable: {path} err={e}')
+            tally['failed'] += 1
+            continue
         key = rollout_key(path, meta)
         if key is None or meta is None:
             # No session_meta: a truncated or still-opening rollout. Left in
@@ -359,7 +386,7 @@ def archive_rollouts(dest, cutoff):
             continue
         projects[project_hash(meta.get('cwd'))] = meta.get('cwd')
         try:
-            if dest.upload_file(path, key):
+            if dest.upload_file(path, key, read=_rollout_bytes):
                 tally['uploaded'] += 1
         except Exception as e:  # pylint: disable=broad-except
             dest.log(f'upload failed: {path} err={e}')

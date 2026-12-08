@@ -332,11 +332,13 @@ class Store:
 
     # --- uploads -------------------------------------------------------------
 
-    def upload_file(self, local_path, key):
+    def upload_file(self, local_path, key, read=Path.read_bytes):
         '''Upload `local_path` under `key`. True when an upload happened.
 
         Skips while a stored form carries this file's signature, never on
         size alone. The stale twin is deleted whenever the chosen form flips.
+        Where it chooses the form, it stores `read(local_path)`, so a file
+        kept compressed on disk is stored as what it inflates to.
         '''
         try:
             st = local_path.stat()
@@ -357,7 +359,7 @@ class Store:
             return True
 
         xz_key = key + '.xz'
-        data = local_path.read_bytes()
+        data = read(local_path)
         comp = lzma.compress(data, preset=XZ_PRESET)
         if is_text(key) or len(comp) < len(data):
             self._store_compressed(key, xz_key, comp, sig)

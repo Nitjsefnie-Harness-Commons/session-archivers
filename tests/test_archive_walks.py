@@ -1236,15 +1236,15 @@ def _held_writer_lock(locks_dir, thread_id):
 
 
 def test_codex_prune_drops_every_table_row_of_a_thread_whose_rollout_is_gone(tmp):
-    kept_live, kept_zst, kept_archived, gone = (_thread_id(n) for n in range(4))
-    dirs = _home_with_db(tmp, [kept_live, kept_zst, kept_archived, gone])
-    _rollout_file(dirs["SESSIONS_DIR"], kept_live)
-    _rollout_file(dirs["SESSIONS_DIR"], kept_zst, ".jsonl.zst")
-    _rollout_file(dirs["ARCHIVED_SESSIONS_DIR"], kept_archived, f"_{_thread_id(9)}.jsonl")  # a revert's
+    live, zst, reverted_zst, archived, gone = (_thread_id(n) for n in range(5))
+    dirs = _home_with_db(tmp, [live, zst, reverted_zst, archived, gone])
+    _rollout_file(dirs["SESSIONS_DIR"], live)
+    _rollout_file(dirs["SESSIONS_DIR"], zst, ".jsonl.zst")
+    _rollout_file(dirs["SESSIONS_DIR"], reverted_zst, f"_{_thread_id(9)}.jsonl.zst")  # a revert's
+    _rollout_file(dirs["ARCHIVED_SESSIONS_DIR"], archived, f"_{_thread_id(9)}.jsonl")  # a revert's
     said = _prune(dirs)
     for table in _TABLES:
-        assert _threads_in(dirs["THREAD_HISTORY_DB"], table) == sorted(
-            [kept_live, kept_zst, kept_archived]), table
+        assert _threads_in(dirs["THREAD_HISTORY_DB"], table) == [live, zst, reverted_zst, archived], table
     assert any("thread history: pruned" in line and "thread_items=1" in line
                and "thread_history_projection_state=1" in line
                for line in said), said

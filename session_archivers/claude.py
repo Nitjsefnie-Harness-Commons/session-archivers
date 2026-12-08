@@ -412,8 +412,11 @@ def main():
                 except Exception as e:  # pylint: disable=broad-except
                     log(f'manifest save failed: {type(e).__name__}: {e}')
 
+        n_fail += len(unreachable)
+        names = ','.join(each.bucket for each in stores if each in unreachable)
         log(f'done — uploaded={n_up} deleted={n_del} failures={n_fail} '
-            f'skipped_unknown={n_skip}')
+            f'skipped_unknown={n_skip}'
+            + (f' unreachable={names}' if names else ''))
         return 1 if n_fail else 0
     finally:
         try:

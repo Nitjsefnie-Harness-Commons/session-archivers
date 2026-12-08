@@ -14,6 +14,7 @@ dependency is one more thing that can be missing at 3am, and the single-
 instance lock has to work on both.
 """
 
+import os
 import shutil
 import sys
 import time
@@ -21,6 +22,9 @@ from pathlib import Path
 
 DAYS = 3
 """Default retention threshold, in days, for the delete gate."""
+
+LOG_CAP = 8 * 1024 * 1024
+"""Bytes at which a log moves to `<log>.1` before its next line."""
 
 
 def stamp():
@@ -43,6 +47,13 @@ class Logger:  # pylint: disable=too-few-public-methods
     def __call__(self, msg):
         line = f'{stamp()} {msg}'
         print(line, flush=True)
+        try:
+            # Sized at the replace, narrowing the race in which a second
+            # instance moves a fresh log over the full `.1`.
+            if self.path.stat().st_size >= LOG_CAP:
+                os.replace(self.path, f'{self.path}.1')
+        except OSError:
+            pass  # no log yet, or it will not move: append anyway
         try:
             with self.path.open('a', encoding='utf-8') as fh:
                 fh.write(line + '\n')

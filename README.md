@@ -71,6 +71,14 @@ failure and names those buckets at the end of its closing line
 (`done — … failures=2 skipped_unknown=0 unreachable=zai,local`); a run whose
 closing line counts any failure exits 1.
 
+Each line an archiver logs goes to stdout and to its own log file:
+`~/.claude/cleanup-sessions.log`, `~/.kimi-code/archive-sessions.log` or
+`~/.codex/archive-codex-sessions.log`. Once a log has reached 8 MiB, the next
+line first moves it to `<log>.1`, replacing the previous one, and starts a
+fresh log, so a log and its one older generation are all that is kept. A log
+that cannot be moved (another process holding it open on Windows, say) keeps
+growing as before.
+
 The Codex archiver keeps a rollout whose thread-writer lock a live Codex
 process still holds, however old it is. It uploads every rollout in
 `~/.codex/archived_sessions/` too, under the key it would have in `sessions/`,

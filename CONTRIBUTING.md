@@ -55,7 +55,8 @@ python -m coverage report --precision=1 --fail-under="$(
 pip install --require-hashes -r requirements-build.txt
 python -m build --wheel
 
-# audit: the package, then every root requirements manifest
+# audit, through Nitjsefnie-Actions/dependency-audit: the package, then every
+# root requirements manifest
 pip install -r requirements-pip-audit.txt
 pip-audit .
 ls requirements*.txt | xargs -n1 pip-audit -r
@@ -100,11 +101,12 @@ python3 .github/scripts/aggregate_gate.py --self-test
   up. A called leg reports as `<leg> / <job>`, such as `lint / pylint`, so
   `tests`, `lint`, `types` and `codeql` keep a standalone pull-request run for
   the bare names the ruleset requires until it requires `aggregate`; on their
-  own, `audit` runs only on its daily schedule or by dispatch and `actionlint`
-  only by dispatch. Each leg keys its concurrency group on `github.workflow`, so
-  its called and standalone runs never cancel each other. A new gate workflow
-  needs `workflow_call`, a leg in `ci-gate.yml`, an entry in that job's `needs`
-  and one in the script's `LEGS`.
+  own, `audit` runs on every push and pull request, daily and by dispatch, as
+  `Nitjsefnie-Actions/dependency-audit`'s Usage workflow does, and
+  `actionlint` only by dispatch. Each leg keys its concurrency group on
+  `github.workflow`, so its called and standalone runs never cancel each
+  other. A new gate workflow needs `workflow_call`, a leg in `ci-gate.yml`, an
+  entry in that job's `needs` and one in the script's `LEGS`.
 - `git ls-files` sees only tracked files, so stage a new module before running
   pylint and pycodestyle: an untracked one is checked by nobody. (`git ls-files
   -co --exclude-standard` includes untracked files that are not ignored.)
@@ -194,6 +196,9 @@ differences are kept, each for the reason named here.
   `<leg>-called-<run id>` inside it keeps a called run from cancelling the
   standalone run and leaves cancelling to the caller's group (the same
   expression `Nitjsefnie-Actions/comment-ratchet`'s `audit.yml` uses).
+  `audit.yml` is `Nitjsefnie-Actions/dependency-audit`'s Usage workflow
+  instead: it also runs on every push, and its standalone group on a push is
+  `audit-<sha>`.
 - **`secrets.yml`.** The scan config comes from the trusted commit, so this
   repository ships no `.gitleaks.toml` that a change could use to exempt its
   own finding; the default rules apply when the trusted commit has none. The

@@ -152,27 +152,31 @@ def _holding(*held):
                            holds_dir=lambda *pair: pair in held)
 
 
-def test_may_delete_needs_a_stale_age_reference_and_every_store_holding_it_all(tmp):
+def test_may_delete_needs_a_stale_age_reference_and_all_of_it_held(tmp):
     """Each row differs from a deletable one in one limb. A stale path kept is
-    logged with the walk's own reason, else as not verified when a store lacks
-    any of it; a fresh or vanished age reference keeps it silently."""
-    session = Path(tmp)
-    wire, fresh = _write(session / "wire.jsonl", days_old=10), _write(session / "fresh.jsonl")
-    file, tree = (wire, "k/wire.jsonl"), (session / "blobs", "k/blobs")
-    both, twin, unverified = _holding(file, tree), "its .zst twin is still on disk", "not verified in the bucket"
-    for row, path, age, stores, kept, deleted, logged in (
-            ("deletable", session, wire, [both, both], None, True, None),
+    logged with the walk's own reason, whatever is held, else as not verified
+    when a store lacks any of it; a fresh or vanished age reference keeps a
+    stale path silently."""
+    root = Path(tmp)
+    wire, fresh = _write(root / "wire.jsonl", days_old=10), _write(root / "new.jsonl")
+    file, tree = (wire, "k/wire.jsonl"), (root / "blobs", "k/blobs")
+    both, none = _holding(file, tree), _holding()
+    twin, unheld = "its .zst twin is still on disk", "not verified in the bucket"
+    for row, path, age, stores, why, deleted, logged in (
+            ("deletable", root, wire, [both, both], None, True, None),
             ("its own age when it names none", wire, None, [both], None, True, None),
-            ("fresh age reference", session, fresh, [both], None, False, None),
-            ("vanished age reference", session, session / "gone", [both], None, False, None),
-            ("a file not held", session, wire, [_holding(tree)], None, False, unverified),
-            ("a tree not held", session, wire, [_holding(file)], None, False, unverified),
-            ("one of two stores not held", session, wire, [both, _holding()], None, False, unverified),
-            ("a reason of the walk's own", session, wire, [both], twin, False, twin)):
+            ("fresh age reference", wire, fresh, [both], None, False, None),
+            ("age reference gone", wire, root / "gone", [both], None, False, None),
+            ("a file not held", root, wire, [_holding(tree)], None, False, unheld),
+            ("a tree not held", root, wire, [_holding(file)], None, False, unheld),
+            ("second store not held", root, wire, [both, none], None, False, unheld),
+            ("the walk's reason", root, wire, [both], twin, False, twin),
+            ("the walk's reason, none held", root, wire, [none], twin, False, twin)):
         said = []
-        assert _RUNTIME.may_delete(path, time.time() - 3 * 86400, iter(stores), said.append, age=age,
-                                   files=[file], trees=[tree], kept=kept) is deleted, row
-        assert said == ([] if logged is None else [f"  kept, {logged}: {path}"]), (row, said)
+        assert _RUNTIME.may_delete(
+            path, time.time() - 3 * 86400, iter(stores), said.append, age=age,
+            files=[file], trees=[tree], kept_because=why) is deleted, row
+        assert said == ([] if logged is None else [f"  kept, {logged}: {path}"]), row
 
 
 # --- the local sweeps ---------------------------------------------------------

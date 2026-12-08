@@ -11,7 +11,7 @@
 # with this command, run from the repository root, its output replacing every
 # pin below. It reads the top-level pins from this file, so a bumped pin
 # stays bumped:
-#   grep -E '^zizmor==' requirements-zizmor.txt | cut -d' ' -f1 | uv pip compile --generate-hashes --universal --python-version 3.11 --no-header -
+#   grep -E '^zizmor==' requirements-zizmor.txt | cut -d' ' -f1 | uv pip compile --generate-hashes --universal --python-version 3.14 --no-header -
 zizmor==1.33.1 \
     --hash=sha256:05d49c0ba1ba20531b1abe24d839dac3a6d5600d81944547015195d7cfccf336 \
     --hash=sha256:0927b0f2f86d67a98444ae7fe2529963e29ffc3acff73e588f479f33361c926c \

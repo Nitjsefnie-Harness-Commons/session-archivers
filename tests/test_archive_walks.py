@@ -967,35 +967,34 @@ def test_codex_finds_every_rollout_under_the_date_buckets(tmp):
 
 def test_codex_stores_each_keys_newest_rollout_and_deletes_none_of_two(tmp):
     """Two rollouts of one key: Codex reads a .jsonl before its .zst twin, and so
-    does the walk; else (a move to archived_sessions/ that stopped part way, a
-    copy in a second date dir) the bucket holds the newest, the sessions/ one on
-    an mtime tie, and neither goes while both exist. One marker per project; a
-    subagent shares its parent's session_id, so its uuid keys it. Headless: skipped."""
+    does the walk; else (a move to archived_sessions/ that stopped part way, a copy
+    in a second date dir) the bucket holds the newest, larger or not, the sessions/
+    one on an mtime tie. Neither goes while both exist; a stale one logs why. One
+    marker per project; a subagent's uuid keys it, not the parent's session_id. Headless: skipped."""
     sessions, archived = Path(tmp) / "sessions", Path(tmp) / "archived_sessions"
     archived.mkdir()
     _write(sessions / "rollout-x.jsonl", '{"type": "event_msg"}\n')
     phash, rows = _CODEX.project_hash("/p"), {}
     # Rows (subagent of t3, the stored rollout, the other): twins, the issue's tie, the
-    # newer moved, a newer .zst either side, two date dirs, a subagent. A rollout is
-    # (moved to archived_sessions/, date dir, .zst, days old); equal days, equal mtimes.
+    # newer moved, a newer .zst either side, two date dirs, a fresh tied subagent. A
+    # rollout is (moved to archived_sessions/, date dir, .zst, days old, extra records);
+    # equal days, equal mtimes. In t4, t7 and t8 the stored rollout is the smaller one.
     for n, (sub, *pair) in enumerate((
-            (0, (0, "21", 0, 10), (0, "21", 1, 9)), (0, (1, "21", 0, 10), (1, "21", 1, 9)),
-            (0, (0, "21", 0, 10), (1, "21", 0, 10)), (0, (1, "21", 0, 9), (0, "21", 0, 10)),
-            (0, (0, "21", 1, 9), (1, "21", 0, 10)), (0, (1, "21", 1, 9), (0, "21", 0, 10)),
-            (0, (0, "20", 0, 9), (0, "21", 0, 10)), (1, (0, "21", 0, 9), (1, "21", 0, 10))), 1):
+            (0, (0, "21", 0, 10, 1), (0, "21", 1, 9, 0)), (0, (1, "21", 0, 10, 1), (1, "21", 1, 9, 0)),
+            (0, (0, "21", 0, 10, 1), (1, "21", 0, 10, 0)), (0, (1, "21", 0, 9, 0), (0, "21", 0, 10, 1)),
+            (0, (0, "21", 1, 9, 1), (1, "21", 0, 10, 0)), (0, (1, "21", 1, 9, 1), (0, "21", 0, 10, 0)),
+            (0, (0, "20", 0, 9, 0), (0, "21", 0, 10, 1)), (1, (0, "21", 0, 0, 0), (1, "21", 0, 0, 1))), 1):
         uuid, thread = "-".join(str(n) * 5), "t3" if sub else f"t{n}"
         meta = {"session_id": thread, "cwd": "/p"} | ({"parent_thread_id": "t3"} if sub else {})
         paths = []
-        for moved, day, zst, days in pair:
-            path = _rollout(archived if moved else sessions, day, uuid, meta, days, zst,
-                            turns=not paths)
+        for moved, day, zst, days, turns in pair:
+            path = _rollout(archived if moved else sessions, day, uuid, meta, days, zst, turns)
             paths.append(path.rename(archived / path.name) if moved else path)
         if pair[0][3] == pair[1][3]:
             os.utime(paths[1], ns=(paths[0].stat().st_atime_ns, paths[0].stat().st_mtime_ns))
         rows[f"sessions/{phash}/{thread}/" + f"subagents/{uuid}/" * sub + "wire.jsonl.xz"] = paths
     dest, client, said = _dest()
-    assert _codex_walk(sessions, dest, _cutoff()) == (9, 0, 0, 1)
-    assert _codex_walk(sessions, dest, _cutoff()) == (0, 0, 0, 1)
+    assert [_codex_walk(sessions, dest, _cutoff()) for _ in "12"] == [(9, 0, 0, 1), (0, 0, 0, 1)]
     assert len(client.puts) == 9
     assert [k for k in client.objects if k.endswith("project.json")] == [f"sessions/{phash}/project.json"]
     assert json.loads(client.objects[f"sessions/{phash}/project.json"]) == {"path": "/p"}
@@ -1004,9 +1003,10 @@ def test_codex_stores_each_keys_newest_rollout_and_deletes_none_of_two(tmp):
         body = stored.read_bytes()
         assert lzma.decompress(client.objects[wire]) == (
             zstd.decompress(body) if stored.suffix == ".zst" else body), wire
-    issue = rows[f"sessions/{phash}/t3/wire.jsonl.xz"]
-    assert [line for line in said if issue[0].name in line and "another rollout" in line] == [
-        f"  kept {issue[0]}, another rollout of its thread is on disk: {issue[1]}"] * 2, said
+    (kept, other), young = rows[f"sessions/{phash}/t3/wire.jsonl.xz"], list(rows.values())[-1][0]
+    assert [line for line in said if "another rollout" in line
+            and (kept.name in line or young.name in line)] == [
+        f"  kept, another rollout of its thread is on disk ({other}): {kept}"] * 2, said
 
 
 def test_codex_deletes_a_stale_stored_rollout_but_never_an_archived_one(tmp):

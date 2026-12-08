@@ -9,9 +9,10 @@ Designed to run hourly via cron. Behaviour per run:
    silently.
 2. For every rollout under ~/.codex/sessions/YYYY/MM/DD/ or
    ~/.codex/archived_sessions/, .jsonl or the .jsonl.zst Codex compresses
-   an old one to, read its session_meta head and derive its key. Upload the
-   JSONL of each key's newest rollout, the sessions/ one on an mtime tie
-   (skipped while its manifest signature matches).
+   an old one to, read its session_meta head and derive its key. A .zst
+   beside its own .jsonl is left out. Upload the JSONL of each key's newest
+   remaining rollout, the sessions/ one on an mtime tie (skipped while its
+   manifest signature matches).
 3. Publish one sessions/<hash>/project.json marker per project so the
    dashboard can show a path instead of a hash.
 4. Delete a sessions/ rollout once the bucket verifiably holds it AND it
@@ -373,16 +374,17 @@ def _retire_local(path, key, dest, cutoff):
         return False
 
 
-def _log_kept_shared(dest, paths):
-    '''Log each sessions/ rollout kept because its key has another one.
+def _log_kept_shared(dest, paths, cutoff):
+    '''Log each stale sessions/ rollout kept because its key has another
+    one; a fresh one is kept silently, as `_retire_local` keeps it.
 
     Deleting the newest would leave an older one to be stored over it next
     run; deleting an older one would lose bytes the bucket never held.
     '''
     for path in paths:
-        if path.parent != ARCHIVED_SESSIONS_DIR:
+        if path.parent != ARCHIVED_SESSIONS_DIR and runtime.is_old(path, cutoff):
             other = next(p for p in paths if p != path)
-            dest.log(f'  kept {path}, another rollout of its thread is on disk: {other}')
+            dest.log(f'  kept, another rollout of its thread is on disk ({other}): {path}')
 
 
 def archive_rollouts(dest, cutoff):
@@ -423,7 +425,7 @@ def archive_rollouts(dest, cutoff):
             tally['failed'] += 1
             continue
         if len(ranked) > 1:
-            _log_kept_shared(dest, [p for *_, p in ranked])
+            _log_kept_shared(dest, [p for *_, p in ranked], cutoff)
         elif (path.parent != ARCHIVED_SESSIONS_DIR
                 and _retire_local(path, key, dest, cutoff)):
             tally['deleted'] += 1

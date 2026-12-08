@@ -40,8 +40,8 @@ Flags:
 
 A bucket that cannot be listed is logged and skipped; the run goes on.
 
-Exit code: 0 on success, 1 if any upload failed or a session routes to a
-bucket that could not be listed.
+Exit code: 0 on success, 1 if any upload failed or any bucket could not be
+listed.
 '''
 
 import argparse

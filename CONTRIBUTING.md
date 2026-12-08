@@ -22,9 +22,9 @@ python run_tests.py     # every tests/test_*.py in its own subprocess; the exit 
 ```
 
 CI runs the suites on Linux, Windows and macOS on Python 3.14 and 3.15
-(`.github/workflows/tests.yml`), the versions `requires-python` admits and
-CI sets up; `pip install .` refuses anything older. The lint, types,
-coverage, wheel, audit and actionlint jobs run on Python 3.15.
+(`.github/workflows/tests.yml`). `requires-python` admits 3.14 or newer, and
+`pip install .` refuses anything older. The lint, types, coverage, wheel,
+audit and actionlint jobs run on Python 3.15.
 
 ## The gates, the way CI runs them
 

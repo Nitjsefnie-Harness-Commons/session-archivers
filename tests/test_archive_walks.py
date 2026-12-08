@@ -935,11 +935,11 @@ def test_claude_main_survives_a_bucket_it_cannot_list(tmp):
 
 # --- codex ---------------------------------------------------------------------------
 
-def _rollout(sessions, day, uuid, meta, days_old=None, zst=False):
+def _rollout(sessions, day, uuid, meta, days_old=None, zst=False, turns=0):
     """A rollout; with `zst`, the .jsonl.zst Codex compresses an old one to."""
     name = f"rollout-2026-08-{day}T10-00-00-{uuid}.jsonl" + ".zst" * zst
     body = (json.dumps({"type": "session_meta", "payload": meta}) + "\n"
-            '{"type": "event_msg"}\n').encode()
+            '{"type": "event_msg"}\n' + '{"type": "turn"}\n' * turns).encode()
     return _write(sessions / "2026" / "08" / day / name,
                   zstd.compress(body) if zst else body, days_old=days_old)
 
@@ -965,48 +965,48 @@ def test_codex_finds_every_rollout_under_the_date_buckets(tmp):
         assert _CODEX.find_rollouts() == [archived]
 
 
-def test_codex_archives_main_rollouts_under_their_thread_ids_and_one_marker(tmp):
-    """One project.json per project, not per rollout. Subagent threads reuse
-    the parent's session_id, so the uuid keys them."""
-    sessions = Path(tmp) / "sessions"
-    _rollout(sessions, "21", "1-2-3-4-5", {"session_id": "thread-a", "cwd": "/proj"})
-    _rollout(sessions, "20", "6-7-8-9-0", {"session_id": "t2", "cwd": "/proj"})
-    _rollout(sessions, "22", "aaaa-bb-cc-dd-eeee",
-             {"session_id": "thread-a", "cwd": "/proj", "parent_thread_id": "thread-a"})
-    phash = _CODEX.project_hash("/proj")
-    dest, client, _ = _dest()
-    assert _codex_walk(sessions, dest, _cutoff()) == (4, 0, 0, 0)
-    assert f"sessions/{phash}/thread-a/wire.jsonl.xz" in client.objects
-    assert (f"sessions/{phash}/thread-a/subagents/aaaa-bb-cc-dd-eeee/wire.jsonl.xz"
-            in client.objects)
-    assert [k for k in client.objects if k.endswith("project.json")] == [
-        f"sessions/{phash}/project.json"]
-    assert json.loads(client.objects[f"sessions/{phash}/project.json"]) == {
-        "path": "/proj"}
-
-
-def test_codex_stores_a_jsonl_over_its_zst_twin_and_skips_a_headless_one(tmp):
-    """Codex can leave both forms and reads the .jsonl first; so does the walk,
-    deleting neither while both exist. No session_meta, no identity: skipped."""
+def test_codex_stores_each_keys_newest_rollout_and_deletes_none_of_two(tmp):
+    """Two rollouts of one key: Codex reads a .jsonl before its .zst twin, and so
+    does the walk; else (a move to archived_sessions/ that stopped part way, a
+    copy in a second date dir) the bucket holds the newest, the sessions/ one on
+    an mtime tie, and neither goes while both exist. One marker per project; a
+    subagent shares its parent's session_id, so its uuid keys it. Headless: skipped."""
     sessions, archived = Path(tmp) / "sessions", Path(tmp) / "archived_sessions"
-    _write(sessions / "2026" / "08" / "20" / "rollout-2026-08-20T10-00-00-0-0-0-0-0.jsonl",
-           '{"type": "event_msg"}\n')
-    pairs = {}
-    for thread, uuid in (("t", "1-2-3-4-5"), ("u", "6-7-8-9-0")):
-        zst = _rollout(sessions, "21", uuid, {"session_id": thread, "cwd": "/p"},
-                       days_old=10, zst=True)
-        newest = zstd.decompress(zst.read_bytes()) + b'{"type": "turn"}\n'
-        pairs[thread] = [zst, _write(zst.with_suffix(""), newest, days_old=10)]
     archived.mkdir()
-    pairs["u"] = [p.rename(archived / p.name) for p in pairs["u"]]
-    dest, client, _ = _dest()
-    assert _codex_walk(sessions, dest, _cutoff()) == (3, 0, 0, 1)
+    _write(sessions / "rollout-x.jsonl", '{"type": "event_msg"}\n')
+    phash, rows = _CODEX.project_hash("/p"), {}
+    # Rows (subagent of t3, the stored rollout, the other): twins, the issue's tie, the
+    # newer moved, a newer .zst either side, two date dirs, a subagent. A rollout is
+    # (moved to archived_sessions/, date dir, .zst, days old); equal days, equal mtimes.
+    for n, (sub, *pair) in enumerate((
+            (0, (0, "21", 0, 10), (0, "21", 1, 9)), (0, (1, "21", 0, 10), (1, "21", 1, 9)),
+            (0, (0, "21", 0, 10), (1, "21", 0, 10)), (0, (1, "21", 0, 9), (0, "21", 0, 10)),
+            (0, (0, "21", 1, 9), (1, "21", 0, 10)), (0, (1, "21", 1, 9), (0, "21", 0, 10)),
+            (0, (0, "20", 0, 9), (0, "21", 0, 10)), (1, (0, "21", 0, 9), (1, "21", 0, 10))), 1):
+        uuid, thread = "-".join(str(n) * 5), "t3" if sub else f"t{n}"
+        meta = {"session_id": thread, "cwd": "/p"} | ({"parent_thread_id": "t3"} if sub else {})
+        paths = []
+        for moved, day, zst, days in pair:
+            path = _rollout(archived if moved else sessions, day, uuid, meta, days, zst,
+                            turns=not paths)
+            paths.append(path.rename(archived / path.name) if moved else path)
+        if pair[0][3] == pair[1][3]:
+            os.utime(paths[1], ns=(paths[0].stat().st_atime_ns, paths[0].stat().st_mtime_ns))
+        rows[f"sessions/{phash}/{thread}/" + f"subagents/{uuid}/" * sub + "wire.jsonl.xz"] = paths
+    dest, client, said = _dest()
+    assert _codex_walk(sessions, dest, _cutoff()) == (9, 0, 0, 1)
     assert _codex_walk(sessions, dest, _cutoff()) == (0, 0, 0, 1)
-    assert len(client.puts) == 3
-    for thread, (zst, jsonl) in pairs.items():
-        assert zst.exists() and jsonl.exists(), thread
-        wire = f"sessions/{_CODEX.project_hash('/p')}/{thread}/wire.jsonl.xz"
-        assert lzma.decompress(client.objects[wire]) == jsonl.read_bytes(), thread
+    assert len(client.puts) == 9
+    assert [k for k in client.objects if k.endswith("project.json")] == [f"sessions/{phash}/project.json"]
+    assert json.loads(client.objects[f"sessions/{phash}/project.json"]) == {"path": "/p"}
+    for wire, (stored, other) in rows.items():
+        assert stored.exists() and other.exists(), wire
+        body = stored.read_bytes()
+        assert lzma.decompress(client.objects[wire]) == (
+            zstd.decompress(body) if stored.suffix == ".zst" else body), wire
+    issue = rows[f"sessions/{phash}/t3/wire.jsonl.xz"]
+    assert [line for line in said if issue[0].name in line and "another rollout" in line] == [
+        f"  kept {issue[0]}, another rollout of its thread is on disk: {issue[1]}"] * 2, said
 
 
 def test_codex_deletes_a_stale_stored_rollout_but_never_an_archived_one(tmp):

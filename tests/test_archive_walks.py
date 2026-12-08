@@ -1283,42 +1283,37 @@ def test_codex_prune_prunes_every_thread_when_the_sessions_dir_is_empty(tmp):
     assert _threads_in(dirs["THREAD_HISTORY_DB"], "thread_items") == []
 
 
-def test_codex_prune_refuses_when_the_sessions_dir_is_missing(tmp):
-    dirs = _home_with_db(tmp, [_thread_id(1)])
-    dirs["SESSIONS_DIR"].rmdir()
-    said = _prune(dirs)
-    assert _threads_in(dirs["THREAD_HISTORY_DB"], "thread_items") == [_thread_id(1)]
-    assert any("thread history: not pruned" in line for line in said), said
-
-
 def test_codex_prune_refuses_when_a_rollout_root_cannot_be_listed(tmp):
-    """A root that is not a directory hides its rollouts; so does the locks dir."""
-    for name in ("SESSIONS_DIR", "ARCHIVED_SESSIONS_DIR", "WRITER_LOCKS_DIR"):
-        sub = Path(tmp) / name
-        sub.mkdir()
-        dirs = _home_with_db(sub, [_thread_id(1)])
+    """A root missing or not a directory hides its rollouts; so does the locks dir."""
+    for name, is_file in (("SESSIONS_DIR", False), ("SESSIONS_DIR", True),
+                          ("ARCHIVED_SESSIONS_DIR", True), ("WRITER_LOCKS_DIR", True)):
+        dirs = _home_with_db(Path(tmp) / f"{name}-{is_file}", [_thread_id(1)])
         if dirs[name].exists():
             dirs[name].rmdir()
-        _write(dirs[name], "not a directory")
+        if is_file:
+            _write(dirs[name], "not a directory")
         said = _prune(dirs)
         assert _threads_in(dirs["THREAD_HISTORY_DB"], "thread_items") == [
-            _thread_id(1)], name
+            _thread_id(1)], (name, is_file)
         assert any("thread history: not pruned" in line for line in said), (name, said)
 
 
-def test_codex_prune_refuses_when_a_sessions_subdir_cannot_be_listed(tmp):
-    dirs = _home_with_db(tmp, [_thread_id(1)])
-    hidden = dirs["SESSIONS_DIR"] / "2026"
-    hidden.mkdir()
-    os.chmod(hidden, 0)
-    try:
-        if os.access(hidden, os.R_OK):
-            _util.skip("this user can list a mode-000 directory (root, or Windows)")
-        said = _prune(dirs)
-    finally:
-        os.chmod(hidden, 0o755)
-    assert _threads_in(dirs["THREAD_HISTORY_DB"], "thread_items") == [_thread_id(1)]
-    assert any("thread history: not pruned" in line for line in said), said
+def test_codex_prune_refuses_when_a_walked_dir_cannot_be_listed(tmp):
+    """A sessions subdir hides rollouts; the writer-locks dir hides live writers."""
+    for name, sub in (("SESSIONS_DIR", "2026"), ("WRITER_LOCKS_DIR", "")):
+        dirs = _home_with_db(Path(tmp) / name, [_thread_id(1)])
+        hidden = dirs[name] / sub
+        hidden.mkdir(parents=True, exist_ok=True)
+        os.chmod(hidden, 0)
+        try:
+            if os.access(hidden, os.R_OK):
+                _util.skip("this user can list a mode-000 directory (root, or Windows)")
+            said = _prune(dirs)
+        finally:
+            os.chmod(hidden, 0o755)
+        assert _threads_in(dirs["THREAD_HISTORY_DB"], "thread_items") == [
+            _thread_id(1)], name
+        assert any("thread history: not pruned" in line for line in said), (name, said)
 
 
 def test_codex_prune_without_an_archived_sessions_dir_still_prunes(tmp):
@@ -1711,13 +1706,18 @@ def test_kimi_ignores_loose_files_where_directories_should_be(tmp):
 
 
 def test_kimi_code_deletes_a_stale_session_and_prunes_the_bucket(tmp):
-    kc = Path(tmp) / "kimi-code"
-    sess = _old_kimi_code_session(kc)
-    dest, client, said = _dest()
-    assert _kc_walk(kc, dest, _cutoff()) == (len(_KC_KEYS), 1, 0)
-    assert sorted(client.objects) == sorted(key for _, key, _ in _KC_KEYS)
-    assert not sess.parent.exists()
-    assert not any(_KEPT in line for line in said), said
+    """One fresh wire, main or subagent, keeps the session by age alone: no
+    kept-unverified line."""
+    for name, fresh in (("stale", None), ("live subagent", "agent-1"), ("live main", "main")):
+        kc = Path(tmp) / name
+        sess = _old_kimi_code_session(kc)
+        if fresh:
+            _age(sess / "agents" / fresh / "wire.jsonl", 0)
+        dest, client, said = _dest()
+        assert _kc_walk(kc, dest, _cutoff()) == (len(_KC_KEYS), fresh is None, 0), name
+        assert sorted(client.objects) == sorted(key for _, key, _ in _KC_KEYS), name
+        assert sess.parent.exists() is bool(fresh), name
+        assert not any(_KEPT in line for line in said), (name, said)
 
 
 def test_kimi_code_dry_run_keeps_the_session(tmp):

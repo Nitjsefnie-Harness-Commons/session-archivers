@@ -379,8 +379,8 @@ def _retire_threads(dest, ready, found):
     threads, retirable, deleted = {}, set(ready), 0
     for path in found:
         threads.setdefault(rollout_thread_id(path), []).append(path)
-    for path in reversed(ready):  # newest name first; one whose rm fails keeps the older it reads
-        other = next((p for p in threads[rollout_thread_id(path)] if p not in retirable), None)
+    for path in sorted(ready, reverse=True):  # newest name first; one whose rm fails keeps the older it reads
+        other = next((p for p in threads.get(rollout_thread_id(path), ()) if p not in retirable), None)
         if other is not None:
             dest.log(f'  kept, another rollout of its thread is on disk ({other}): {path}')
         elif dest.dry_run:
@@ -414,9 +414,8 @@ def archive_rollouts(dest, cutoff):
     tally = Counter()
     projects = {}
     by_key = {}
-    found = find_rollouts()
 
-    for path in found:
+    for path in find_rollouts():
         try:
             meta = read_session_meta(path)
             key = rollout_key(path, meta)
@@ -437,7 +436,7 @@ def archive_rollouts(dest, cutoff):
         by_key.setdefault(key, []).append(
             (mtime, path.parent != ARCHIVED_SESSIONS_DIR, path))
 
-    ready = []
+    candidates = []
     for key, ranked in by_key.items():
         path = max(ranked)[2]
         try:
@@ -449,11 +448,12 @@ def archive_rollouts(dest, cutoff):
             continue
         if len(ranked) > 1:
             _log_kept_shared(dest, [p for *_, p in ranked], cutoff)
-        elif (path.parent != ARCHIVED_SESSIONS_DIR
-                and _retirable(path, key, dest, cutoff)):
-            ready.append(path)
+        elif path.parent != ARCHIVED_SESSIONS_DIR:
+            candidates.append((path, key))
 
-    deleted = _retire_threads(dest, ready, found)
+    # Gate and thread members read after every upload: a rollout resumed meanwhile stays.
+    ready = [path for path, key in candidates if _retirable(path, key, dest, cutoff)]
+    deleted = _retire_threads(dest, ready, find_rollouts())
     m_up, m_failed = _upload_markers(dest, projects)
     return (tally['uploaded'] + m_up, deleted,
             tally['failed'] + m_failed, tally['skipped'])

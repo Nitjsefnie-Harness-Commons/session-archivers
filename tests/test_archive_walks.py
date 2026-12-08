@@ -951,17 +951,23 @@ def _codex_walk(sessions, dest, cutoff):
         return _CODEX.archive_rollouts(dest, cutoff)
 
 
-def test_codex_finds_every_rollout_under_the_date_buckets(tmp):
-    sessions = Path(tmp) / "sessions"
-    _rollout(sessions, "21", "1-2-3-4-5", {"session_id": "t1", "cwd": "/a"})
-    _rollout(sessions, "20", "6-7-8-9-0", {"session_id": "t2", "cwd": "/b"}, zst=True)
-    absent = Path(tmp) / "absent"
-    with sandbox(_CODEX, SESSIONS_DIR=sessions, ARCHIVED_SESSIONS_DIR=absent):
-        found = _CODEX.find_rollouts()
-    assert [p.parent.name for p in found] == ["20", "21"]
-    # No sessions/ at all still finds what archived_sessions/ holds.
+def test_codex_reads_the_delete_gate_after_every_upload_and_counts_a_failed_marker_upload(tmp):
+    """A stale stored rollout that changes while a later one uploads stays: the bucket never got its new
+    bytes. The walk finds a .zst in date order before a .jsonl, with no archived_sessions/ at all."""
+    sessions, (dest, client, said) = Path(tmp) / "sessions", _dest()
+    a, b = (_rollout(sessions, day, u, {"session_id": u, "cwd": "/p"}, 10, zst)
+            for day, u, zst in (("20", "1-1-1-1-1", 1), ("21", "2-2-2-2-2", 0)))
+    client.fail_puts.add(f"sessions/{_CODEX.project_hash('/p')}/project.json")
+    with mock.patch.object(client, "put_object", wraps=client.put_object, side_effect=lambda **put: (
+            "2-2-2-2-2" in put["Key"]  # a gains a frame while b uploads, and still reads as stale
+            and _write(a, a.read_bytes() + zstd.compress(b"{}\n"), days_old=10) and None) or mock.DEFAULT):
+        assert (_codex_walk(sessions, dest, _cutoff()), a.exists(), b.exists()) == ((2, 1, 1, 0), True, False)
+    assert f"  {_KEPT}: {a}" in said and any("marker upload failed" in line for line in said), said
+
+
+def test_codex_finds_what_archived_sessions_holds_without_a_sessions_dir(tmp):
     archived = _write(Path(tmp) / "archived" / "rollout-x.jsonl.zst", "{}\n")
-    with sandbox(_CODEX, SESSIONS_DIR=absent, ARCHIVED_SESSIONS_DIR=archived.parent):
+    with sandbox(_CODEX, SESSIONS_DIR=Path(tmp) / "absent", ARCHIVED_SESSIONS_DIR=archived.parent):
         assert _CODEX.find_rollouts() == [archived]
 
 
@@ -1005,8 +1011,8 @@ def test_codex_stores_each_keys_newest_rollout_and_deletes_none_of_two(tmp):
     (twin, _), _, (kept, other), (newer, older), *_, (young, _) = rows.values()
     shared = "  kept, another rollout of its thread is on disk ({}): {}".format
     assert [line for line in said if any(p.name in line for p in (twin, kept, older, young))
-            and " on disk" in line] == [f"  kept, its .zst twin is still on disk: {twin}",
-                                        shared(other, kept), shared(newer, older)] * 2, said
+            and " on disk" in line] == [shared(other, kept), shared(newer, older),
+                                        f"  kept, its .zst twin is still on disk: {twin}"] * 2, said
 
 
 def test_codex_deletes_a_stale_stored_rollout_but_never_an_archived_one(tmp):
@@ -1059,15 +1065,6 @@ def test_codex_keeps_an_unproven_stale_rollout_and_a_fresh_stored_one(tmp):
                                      _cutoff())
         assert path.exists()
         assert any(_KEPT in line and str(path) in line for line in said) == bool(days), said
-
-
-def test_codex_counts_a_failed_marker_upload(tmp):
-    sessions = Path(tmp) / "sessions"
-    _rollout(sessions, "21", "1-2-3-4-5", {"session_id": "t", "cwd": "/proj"})
-    dest, client, said = _dest()
-    client.fail_puts.add(f"sessions/{_CODEX.project_hash('/proj')}/project.json")
-    assert _codex_walk(sessions, dest, _cutoff()) == (1, 0, 1, 0)
-    assert any("marker upload failed" in line for line in said)
 
 
 def test_codex_main_archives_and_saves_the_manifest(tmp):

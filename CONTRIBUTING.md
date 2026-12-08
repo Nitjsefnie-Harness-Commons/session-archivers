@@ -70,8 +70,9 @@ GH_TOKEN="$(gh auth token)" zizmor --no-progress .github/workflows/
 # merge-conflict marker, above 1 is a git grep error
 git grep -nI -E '^(<{7}( |$)|>{7}( |$)|={7}$)' -- .
 
-# ci gate, aggregate job, pull requests only: head freshness (the scope check
-# after it is Nitjsefnie-Actions/commit-scopes, which needs a runner)
+# ci gate, aggregate job, pull requests only: head freshness (the
+# Nitjsefnie-Actions/freshness and Nitjsefnie-Actions/commit-scopes steps after
+# it need a runner)
 export SESSION_ARCHIVERS_HEAD_SHA="$(git rev-parse HEAD)"
 python3 .github/scripts/gate_base_freshness.py
 
@@ -90,7 +91,8 @@ python3 .github/scripts/aggregate_gate.py --self-test
   that decided). On a pull request it is also red when freshly fetched `main`
   holds a commit the head lacks that touches `.github/`, `requirements*.txt`,
   `pyproject.toml`, `setup.cfg`, `.pylintrc`, `pyrightconfig.json` or
-  `run_tests.py` (rebase onto `main`), or when a commit pairs a workflow-name
+  `run_tests.py` or, through `Nitjsefnie-Actions/freshness`, a file a required
+  check reads (rebase onto `main`), or when a commit pairs a workflow-name
   scope with a type other than `ci`. The legs test the merge with `main` as
   it stood when the event fired, and a re-run reuses that merge; the
   freshness refusal fetches `main` during its own run, so it goes red when

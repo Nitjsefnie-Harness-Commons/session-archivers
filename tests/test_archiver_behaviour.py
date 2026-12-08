@@ -56,18 +56,17 @@ def test_project_hash_tolerates_an_absent_cwd(tmp):
 
 # --- rollout uuid extraction -------------------------------------------------
 
-def test_rollout_uuid_takes_the_five_uuid_groups(tmp):
-    name = "rollout-2026-08-21T10-30-00-0195f2a1-b2c3-4d5e-8f90-1a2b3c4d5e6f.jsonl"
-    assert _CODEX.rollout_uuid(name) == "0195f2a1-b2c3-4d5e-8f90-1a2b3c4d5e6f"
-
-
-def test_rollout_uuid_ignores_the_directory(tmp):
-    path = os.path.join("a", "b", "rollout-2026-01-01T00-00-00-1-2-3-4-5.jsonl")
-    assert _CODEX.rollout_uuid(path) == "1-2-3-4-5"
-
-
-def test_rollout_uuid_falls_back_to_the_stem_when_unparseable(tmp):
-    assert _CODEX.rollout_uuid("odd.jsonl") == "odd"
+def test_rollout_uuid_and_thread_id_read_a_plain_a_reverted_and_an_odd_name(tmp):
+    t = "0195f2a1-b2c3-4d5e-8f90-1a2b3c4d5e6f"
+    revert = "_0195f2a1-0000-7000-8000-0000000000ff"
+    head = "rollout-2026-08-21T10-30-00-" + t
+    for name, uuid, thread in (
+            (head + ".jsonl", t, t), (head + ".jsonl.zst", t, t),
+            (os.path.join("a_b", head + revert + ".jsonl"), t[-12:] + revert, t),
+            (head + revert + ".jsonl.zst", t[-12:] + revert, t),
+            ("x.jsonl", "x", "x"), ("1-2-3-4_5.jsonl", "1-2-3-4_5", "1-2-3-4_5")):
+        assert (_CODEX.rollout_uuid(name),
+                _CODEX.rollout_thread_id(name)) == (uuid, thread), name
 
 
 # --- rollout key construction -----------------------------------------------
@@ -92,12 +91,12 @@ def test_rollout_key_keys_a_subagent_per_file(tmp):
     """
     name_a = "rollout-2026-01-01T00-00-00-aaaa-bbbb-cccc-dddd-eeee.jsonl"
     name_b = "rollout-2026-01-01T00-00-00-1111-2222-3333-4444-5555.jsonl"
+    reverted_a = name_a.replace(".jsonl", "_9999-8888-7777-6666-0000.jsonl")
 
-    key_a = _CODEX.rollout_key(name_a, _meta(agent_path="/agents/x"))
-    key_b = _CODEX.rollout_key(name_b, _meta(agent_path="/agents/x"))
+    keys = {_CODEX.rollout_key(n, _meta(agent_path="/agents/x"))
+            for n in (name_a, name_b, reverted_a)}
 
-    assert key_a != key_b
-    assert "/subagents/" in key_a and "/subagents/" in key_b
+    assert len(keys) == 3 and all("/subagents/" in key for key in keys)
 
 
 def test_parent_thread_id_also_marks_a_subagent(tmp):

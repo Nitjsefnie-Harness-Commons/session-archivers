@@ -108,10 +108,9 @@ def project_hash(cwd):
 def rollout_uuid(path):
     '''The uuid embedded in rollout-<timestamp>-<uuid>.jsonl.
 
-    It is the rollout's own thread id. The R2 key uses it only for SUBAGENT
-    rollouts, whose session_id is their parent's and therefore not unique
-    per file; the writer-lock probe and the thread-history prune use it for
-    every rollout. Accepts .jsonl and .jsonl.zst names.
+    The R2 key uses it only for SUBAGENT rollouts, whose session_id is their
+    parent's and therefore not unique per file. Accepts .jsonl and .jsonl.zst
+    names.
     '''
     stem = Path(path).name
     for suffix in ('.zst', '.jsonl'):  # Codex compresses old rollouts to .jsonl.zst
@@ -119,6 +118,13 @@ def rollout_uuid(path):
     parts = stem.split('-')
     # rollout-YYYY-MM-DDTHH-MM-SS-<5 uuid groups>
     return '-'.join(parts[-5:]) if len(parts) >= 5 else stem
+
+
+def rollout_thread_id(path):
+    '''The thread id in a rollout's name: the rollout_uuid of the part before
+    the _<rollout-id> a revert adds (rollout-<ts>-<thread-id>_<rollout-id>).'''
+    head = Path(path).name.partition('_')[0]
+    return rollout_uuid(head if len(head.split('-')) >= 5 else path)
 
 
 def _zstd():
@@ -246,7 +252,7 @@ def _threads_on_disk():
     keep = set()
     for root in roots:
         for _, _, files in os.walk(root, onerror=_raise):
-            keep.update(rollout_uuid(f) for f in files
+            keep.update(rollout_thread_id(f) for f in files
                         if f.startswith('rollout-')
                         and f.endswith(('.jsonl', '.jsonl.zst')))
     if os.path.lexists(WRITER_LOCKS_DIR):
@@ -353,7 +359,7 @@ def _retire_local(path, key, dest, cutoff):
             path, cutoff, (dest,), dest.log, files=[(path, key)],
             kept_because='its .zst twin is still on disk' if twin else None):
         return False
-    if writer_lock_held(rollout_uuid(path)):
+    if writer_lock_held(rollout_thread_id(path)):
         dest.log(f'  kept, a live writer still holds it: {path}')
         return False
     if dest.dry_run:

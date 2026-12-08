@@ -1240,7 +1240,7 @@ def test_codex_prune_drops_every_table_row_of_a_thread_whose_rollout_is_gone(tmp
     dirs = _home_with_db(tmp, [kept_live, kept_zst, kept_archived, gone])
     _rollout_file(dirs["SESSIONS_DIR"], kept_live)
     _rollout_file(dirs["SESSIONS_DIR"], kept_zst, ".jsonl.zst")
-    _rollout_file(dirs["ARCHIVED_SESSIONS_DIR"], kept_archived)
+    _rollout_file(dirs["ARCHIVED_SESSIONS_DIR"], kept_archived, f"_{_thread_id(9)}.jsonl")  # a revert's
     said = _prune(dirs)
     for table in _TABLES:
         assert _threads_in(dirs["THREAD_HISTORY_DB"], table) == sorted(
@@ -1391,20 +1391,20 @@ def test_codex_writer_lock_probe_reads_absent_unopenable_and_windows(tmp):
 
 
 def test_codex_keeps_a_stale_rollout_a_live_writer_still_holds(tmp):
-    """A thread idle past the retention gate is still being written, any form."""
+    """A thread idle past the retention gate is still being written, any form, a revert's too."""
     thread = _thread_id(1)
     locks = Path(tmp) / "locks"
     with sandbox(_CODEX, WRITER_LOCKS_DIR=locks), \
             _held_writer_lock(locks, thread):
-        for suffix in (".jsonl", ".jsonl.zst"):
-            path = _write(Path(tmp) / suffix / f"rollout-2026-08-21T10-00-00-{thread}{suffix}",
+        for tail in (".jsonl", ".jsonl.zst", f"_{_thread_id(9)}.jsonl", f"_{_thread_id(9)}.jsonl.zst"):
+            path = _write(Path(tmp) / tail / f"rollout-2026-08-21T10-00-00-{thread}{tail}",
                           "{}\n", days_old=10)
             dest, _, said = _dest()
             _stored(dest, path, "sessions/h/t/wire.jsonl")
             assert not _CODEX._retire_local(path, "sessions/h/t/wire.jsonl", dest,
                                             _cutoff())
             assert path.exists()
-            assert any("live writer" in line for line in said), said
+            assert any("kept, a live writer still holds it" in line for line in said), said
 
 
 def test_codex_main_prunes_thread_history_after_the_rollout_pass(tmp):

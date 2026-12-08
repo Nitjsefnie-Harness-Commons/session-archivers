@@ -470,20 +470,20 @@ def _claude_main(tmp, args, client, **attrs):
                      **attrs)
 
 
-def test_claude_main_archives_uploads_and_saves_the_manifest(tmp):
-    """Each archiver has its own R2_BUCKET_*; the stub refuses any other."""
-    projects = Path(tmp) / "projects"
-    body = _session_body(_claude_entries())
-    _write(projects / "p" / "s1.jsonl", body)
-    client = _util.FakeS3("claude-only")
-    code, out = _claude_main(tmp, ["--days", "3"], client, zai_client=_util.FakeS3("zai-only"),
-                             BUCKET="claude-only")
-    assert code == 0
-    assert "p/s1/s1.jsonl.xz" in client.objects
-    saved = json.loads(client.objects[_STORE.manifest_key()])
-    assert saved["p/s1/s1.jsonl.xz"][1] == len(body)
-    assert out.count(f"manifest {_STORE.manifest_key()}: 0 known stored objects") == 4, "one per bucket"
-    assert "done — uploaded=1 deleted=0 failures=0 skipped_unknown=0" in out
+def test_claude_main_archives_uploads_and_saves_only_the_manifests_it_changed(tmp):
+    """Each archiver has its own R2_BUCKET_*; the stub refuses any other. A
+    PUT is billed, so a bucket's manifest is written only by a run that
+    changed it: the upload's bucket's, then none by the idle second run."""
+    body, key = _session_body(_claude_entries()), _STORE.manifest_key()
+    _write(Path(tmp) / "projects" / "p" / "s1.jsonl", body)
+    fakes = [_util.FakeS3(bucket) for bucket in ("claude-only", "zai-only", _LOCAL_BUCKET, _OPENROUTER_BUCKET)]
+    for run, known, uploaded in ((1, 4, 1), (2, 3, 0)):
+        code, out = _claude_main(tmp, ["--days", "3"], fakes[0], zai_client=fakes[1], local_client=fakes[2],
+                                 openrouter_client=fakes[3], BUCKET="claude-only", LOG_FILE=Path(tmp) / f"{run}.log")
+        assert (code, [fake.puts for fake in fakes]) == (0, [["p/s1/s1.jsonl.xz", key], [], [], []]), run
+        assert out.count(f"manifest {key}: 0 known stored objects") == known, "one per bucket"
+        assert f"done — uploaded={uploaded} deleted=0 failures=0 skipped_unknown=0" in out
+    assert json.loads(fakes[0].objects[key])["p/s1/s1.jsonl.xz"][1] == len(body)
 
 
 def test_claude_main_fails_the_run_on_a_failed_upload_not_a_manifest_save(tmp):

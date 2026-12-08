@@ -479,7 +479,7 @@ def test_claude_main_archives_uploads_and_saves_the_manifest(tmp):
     assert "p/s1/s1.jsonl.xz" in client.objects
     saved = json.loads(client.objects[_STORE.manifest_key()])
     assert saved["p/s1/s1.jsonl.xz"][1] == len(body)
-    assert f"manifest {_STORE.manifest_key()}: 0 known stored objects" in out
+    assert out.count(f"manifest {_STORE.manifest_key()}: 0 known stored objects") == 4, "one per bucket"
     assert "done — uploaded=1 deleted=0 failures=0 skipped_unknown=0" in out
 
 

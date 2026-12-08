@@ -35,7 +35,7 @@ _STORE = _util.load_package_module("store")
 
 _BUCKET = "test-bucket"
 _ZAI_BUCKET = "zai-bucket"
-_LLAMA_BUCKET = "llama-bucket"
+_LOCAL_BUCKET = "local-bucket"
 _OPENROUTER_BUCKET = "openrouter-bucket"
 
 
@@ -175,14 +175,14 @@ def _legacy_walk(tmp, dest, cutoff):
         return _KIMI.archive_sessions(dest, cutoff)
 
 
-def _run_main(mod, tmp, argv, client, zai_client=None, llama_client=None,
+def _run_main(mod, tmp, argv, client, zai_client=None, local_client=None,
               openrouter_client=None, refused=(), **attrs):
     """Drive an archiver's main() with the stub client and a sandboxed tree.
 
-    `zai_client` / `llama_client` / `openrouter_client` are for the claude
+    `zai_client` / `local_client` / `openrouter_client` are for the claude
     archiver, which talks to four buckets — one client, one Store per bucket.
-    The stub becomes a router and ZAI_BUCKET / LLAMA_BUCKET / OPENROUTER_BUCKET
-    are sandboxed to the stubs' own bucket names; a llama and an openrouter
+    The stub becomes a router and ZAI_BUCKET / LOCAL_BUCKET / OPENROUTER_BUCKET
+    are sandboxed to the stubs' own bucket names; a local and an openrouter
     stub are made when only a zai one is given, so the router owns every
     bucket main() opens; the router refuses to list the buckets `refused` names.
     """
@@ -191,9 +191,9 @@ def _run_main(mod, tmp, argv, client, zai_client=None, llama_client=None,
     attrs.setdefault("BUCKET", _BUCKET)
     if zai_client is not None:
         attrs.setdefault("ZAI_BUCKET", zai_client.bucket)
-        if llama_client is None:
-            llama_client = _util.FakeS3(_LLAMA_BUCKET)
-        attrs.setdefault("LLAMA_BUCKET", llama_client.bucket)
+        if local_client is None:
+            local_client = _util.FakeS3(_LOCAL_BUCKET)
+        attrs.setdefault("LOCAL_BUCKET", local_client.bucket)
         if openrouter_client is None:
             openrouter_client = _util.FakeS3(_OPENROUTER_BUCKET)
         attrs.setdefault("OPENROUTER_BUCKET", openrouter_client.bucket)
@@ -209,7 +209,7 @@ def _run_main(mod, tmp, argv, client, zai_client=None, llama_client=None,
     try:
         sys.argv = argv
         if zai_client is not None:
-            router = RoutingS3(client, zai_client, llama_client,
+            router = RoutingS3(client, zai_client, local_client,
                                openrouter_client, refused=refused)
             _STORE.client = lambda: router
         else:
@@ -647,7 +647,7 @@ def test_claude_skips_an_orphan_dir_with_no_transcript(tmp):
     assert any("no model recorded" in line for line in said)
 
 
-def _llama_entries():
+def _local_entries():
     return [
         {"type": "user", "message": {"role": "user", "content": "hi"}},
         {"type": "assistant",
@@ -656,19 +656,19 @@ def _llama_entries():
     ]
 
 
-def test_claude_files_glm_llama_and_openrouter_transcripts_into_their_buckets(tmp):
+def test_claude_files_glm_local_and_openrouter_transcripts_into_their_buckets(tmp):
     projects = Path(tmp) / "projects"
     for uuid, entries in (("zz01-glm", _glm_entries()),
-                          ("zz05-llama", _llama_entries()),
+                          ("zz05-local", _local_entries()),
                           ("oo00-openrouter", _openrouter_entries())):
         _write(projects / "p" / f"{uuid}.jsonl", _session_body(entries))
         _write(projects / "p" / uuid / "tasks.json", "{}")
     dest, zai, client, zai_client, said = _dests()
-    llama, llama_client = _route(_LLAMA_BUCKET, said)
+    local, local_client = _route(_LOCAL_BUCKET, said)
     openrouter, openrouter_client = _route(_OPENROUTER_BUCKET, said)
-    assert _claude_walk(tmp, dest, zai, _cutoff(1), llama_dest=llama,
+    assert _claude_walk(tmp, dest, zai, _cutoff(1), local_dest=local,
                         openrouter_dest=openrouter) == (6, 0, 0, 0)
-    for uuid, bucket in (("zz01-glm", zai_client), ("zz05-llama", llama_client),
+    for uuid, bucket in (("zz01-glm", zai_client), ("zz05-local", local_client),
                          ("oo00-openrouter", openrouter_client)):
         assert sorted(bucket.objects) == [f"p/{uuid}/data/tasks.json.xz",
                                           f"p/{uuid}/{uuid}.jsonl.xz"], uuid
@@ -736,7 +736,7 @@ def test_claude_rescans_a_pre_1_5_cache_entry_for_an_openrouter_session(tmp):
     assert f"p/{uuid}/{uuid}.jsonl.xz" in openrouter_client.objects
     assert client.objects == {} and zai_client.objects == {}
     saved = json.loads(cache.read_text(encoding="utf-8"))
-    assert saved["format"] == 3
+    assert saved["format"] == 4
     assert saved["entries"][f"p/{uuid}"][1] == ["openrouter"]
     assert saved["entries"][f"p/{uuid}"][2] == []
 
@@ -772,7 +772,7 @@ def test_claude_rescans_a_1_5_cache_skip_for_a_msg_id_openrouter_session(tmp):
     assert f"p/{uuid}/{uuid}.jsonl.xz" in openrouter_client.objects
     assert client.objects == {} and zai_client.objects == {}
     saved = json.loads(cache.read_text(encoding="utf-8"))
-    assert saved["format"] == 3
+    assert saved["format"] == 4
     assert saved["entries"][f"p/{uuid}"][1:] == [["openrouter"], []]
 
 
@@ -801,7 +801,7 @@ def test_claude_rescans_a_grown_session_that_gained_a_family(tmp):
     # Cached, in the current format, when the file was smaller and named
     # only claude.
     cache.write_text(json.dumps(
-        {"format": 3, "entries": {"p/zz06-cache": [len(old_body), ["claude"], []]}}))
+        {"format": 4, "entries": {"p/zz06-cache": [len(old_body), ["claude"], []]}}))
     dest, zai, client, zai_client, _ = _dests()
     assert _claude_walk(tmp, dest, zai, _cutoff(1)) == (2, 0, 0, 0)
     assert f"p/{uuid}/{uuid}.jsonl.xz" in zai_client.objects
@@ -816,7 +816,7 @@ def test_claude_reuses_the_cache_for_an_unchanged_session(tmp):
     _write(projects / "p" / f"{uuid}.jsonl", body)
     cache = Path(tmp) / "providers.json"
     cache.write_text(json.dumps(
-        {"format": 3, "entries": {"p/zz08-cache": [len(body), ["zai"], []]}}))
+        {"format": 4, "entries": {"p/zz08-cache": [len(body), ["zai"], []]}}))
     dest, zai, client, zai_client, _ = _dests()
     assert _claude_walk(tmp, dest, zai, _cutoff(1)) == (1, 0, 0, 0)
     assert f"p/{uuid}/{uuid}.jsonl.xz" in zai_client.objects
@@ -831,7 +831,7 @@ def test_claude_reuses_a_cached_skip_for_an_unchanged_unknown_session(tmp):
     _write(projects / "p" / f"{uuid}.jsonl", body)
     cache = Path(tmp) / "providers.json"
     cache.write_text(json.dumps(
-        {"format": 3,
+        {"format": 4,
          "entries": {"p/zz09-quiet": [len(body), [],
                                       ["mystery-model-7b"]]}}))
     dest, zai, client, zai_client, said = _dests()
@@ -853,7 +853,7 @@ def test_claude_rescans_an_old_format_cache_entry(tmp):
     assert _claude_walk(tmp, dest, zai, _cutoff(1)) == (1, 0, 0, 0)
     assert f"p/{uuid}/{uuid}.jsonl.xz" in zai_client.objects
     saved = json.loads(cache.read_text(encoding="utf-8"))
-    assert saved["format"] == 3
+    assert saved["format"] == 4
     entry = saved["entries"]["p/zz10-oldfmt"]
     assert entry[1] == ["zai"] and entry[2] == []
 
@@ -884,7 +884,7 @@ def test_claude_persists_the_provider_cache_on_a_real_run_only(tmp):
             assert not cache.exists()
             continue
         saved = json.loads(cache.read_text(encoding="utf-8"))
-        assert saved["format"] == 3
+        assert saved["format"] == 4
         assert saved["entries"]["p/zz10"][1:] == [["zai"], []]
 
 
@@ -892,22 +892,22 @@ def test_claude_main_files_each_provider_into_its_own_bucket(tmp):
     projects = Path(tmp) / "projects"
     _write(projects / "p" / "glm-session.jsonl", _session_body(_glm_entries()))
     _write(projects / "p" / "cc-session.jsonl", _session_body(_claude_entries()))
-    _write(projects / "p" / "gguf-session.jsonl", _session_body(_llama_entries()))
+    _write(projects / "p" / "gguf-session.jsonl", _session_body(_local_entries()))
     _write(projects / "p" / "or-session.jsonl", _session_body(_openrouter_entries()))
-    client, zai_client, llama_client, openrouter_client = (
-        _util.FakeS3(bucket) for bucket in (_BUCKET, _ZAI_BUCKET, _LLAMA_BUCKET,
+    client, zai_client, local_client, openrouter_client = (
+        _util.FakeS3(bucket) for bucket in (_BUCKET, _ZAI_BUCKET, _LOCAL_BUCKET,
                                             _OPENROUTER_BUCKET))
     code, out = _claude_main(tmp, ["--days", "3"], client, zai_client=zai_client,
-                             llama_client=llama_client,
+                             local_client=local_client,
                              openrouter_client=openrouter_client)
     assert code == 0
     assert "p/glm-session/glm-session.jsonl.xz" in zai_client.objects
     assert "p/cc-session/cc-session.jsonl.xz" in client.objects
-    for uuid, bucket in (("gguf-session", llama_client),
+    for uuid, bucket in (("gguf-session", local_client),
                          ("or-session", openrouter_client)):
         assert f"p/{uuid}/{uuid}.jsonl.xz" in bucket.objects
         assert f"p/{uuid}/{uuid}.jsonl.xz" not in client.objects
-    for each in (client, zai_client, llama_client, openrouter_client):
+    for each in (client, zai_client, local_client, openrouter_client):
         assert _STORE.manifest_key() in each.objects
     assert "done — uploaded=4 deleted=0 failures=0 skipped_unknown=0" in out
 
@@ -927,17 +927,17 @@ def test_claude_main_survives_a_bucket_it_cannot_list(tmp):
         _write(orphan / "wire.jsonl", _session_for(*routed))
         _age(orphan, 10)
         client, *refused = (_util.FakeS3(bucket) for bucket in
-                            (_BUCKET, _LLAMA_BUCKET, _OPENROUTER_BUCKET))
-        code, out = _claude_main(home, [], client, llama_client=refused[0],
+                            (_BUCKET, _LOCAL_BUCKET, _OPENROUTER_BUCKET))
+        code, out = _claude_main(home, [], client, local_client=refused[0],
                                  openrouter_client=refused[1],
-                                 refused=(_LLAMA_BUCKET, _OPENROUTER_BUCKET))
+                                 refused=(_LOCAL_BUCKET, _OPENROUTER_BUCKET))
         assert code == (1 if failures else 0), routed
         assert set(client.objects) == {_STORE.manifest_key(), "p/u/u.jsonl.xz",
                                        "p/u/data/blob.json.xz",
                                        "p/o/data/wire.jsonl.xz"}, routed
         assert [fake.puts for fake in refused] == [[], []], routed
         assert jsonl.exists() == orphan.exists() == (not deleted), routed
-        for bucket in (_LLAMA_BUCKET, _OPENROUTER_BUCKET):
+        for bucket in (_LOCAL_BUCKET, _OPENROUTER_BUCKET):
             assert f"bucket {bucket!r} unreachable: ClientError" in out, routed
         assert out.count("known stored objects") == 2, routed  # claude, zai only
         assert (f"done — uploaded=3 deleted={deleted} failures={failures} "

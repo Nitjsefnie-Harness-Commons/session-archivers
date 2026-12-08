@@ -14,7 +14,7 @@ temp dir and restores them -- see `sandbox`. A test that forgot would archive,
 and then delete, the session history of whoever ran the suite.
 """
 # pylint: disable=protected-access
-# The archivers are scripts: `_retire_local` and `_workdir_from_state` are
+# The archivers are scripts: `_retirable` and `_workdir_from_state` are
 # private because nothing imports them, not because there is an API in front.
 import contextlib
 import hashlib
@@ -1013,28 +1013,28 @@ def test_codex_deletes_a_stale_stored_rollout_but_never_an_archived_one(tmp):
     """Codex unarchives a thread by moving its rollout back into sessions/. A .zst one is
     stored as the JSONL it inflates to, under the .jsonl key. A dry run uploads nothing, but
     counts what it would upload as stored, so its preview lists the deletion a real run makes.
-    A revert (rollout-<ts>-<thread-id>_<rollout-id>, the root's session_id) has its own key."""
+    A revert (<thread-id>_<rollout-id>, its root's session_id) has its own key; a thread goes whole."""
     meta, prefix = {"session_id": "1-2-3-4-5", "cwd": "/proj"}, f"sessions/{_CODEX.project_hash('/proj')}/1-2-3-4-5/"
-    for zst in (False, True):
-        sessions = Path(tmp) / str(zst) / "sessions"
+    for zst, sessions in ((False, Path(tmp) / "jsonl" / "sessions"), (True, Path(tmp) / "zst" / "sessions")):
         paths = [_rollout(sessions, "21", "1-2-3-4-5" + tail, meta, 10, zst, n) for n, tail in enumerate(("", "_6-6-6-6-6"))]
         jsonl = {prefix + leg: zstd.decompress(p.read_bytes()) if zst else p.read_bytes()
                  for leg, p in zip(("wire.jsonl.xz", "rollouts/6-6-6-6-6/wire.jsonl.xz"), paths)}
         (sessions.parent / "archived_sessions").mkdir()
-        archived = [p.rename(sessions.parent / "archived_sessions" / p.name) for p in paths]
+        archived = paths[0].rename(sessions.parent / "archived_sessions" / paths[0].name)  # its stale revert stays too
         dest, archived_client, _ = _dest()
-        assert (_codex_walk(sessions, dest, _cutoff(7)), [a.exists() for a in archived]) == ((3, 0, 0, 0), [True] * 2)
-        for moved, path in zip(archived, paths):
-            moved.rename(path)
+        assert (_codex_walk(sessions, dest, _cutoff(7)), [p.exists() for p in (archived, paths[1])]) == ((3, 0, 0, 0), [True] * 2)
+        archived.rename(paths[0])
         dest, client, said = _dest(dry_run=True)
-        _codex_walk(sessions, dest, _cutoff(7))
-        assert (client.puts, [p.exists() and f"  DRY rm {p}" in said for p in paths]) == ([], [True] * 2), said
+        assert (_codex_walk(sessions, dest, _cutoff(7)), client.puts, all(f"  DRY rm {p}" in said for p in paths)) == ((3, 0, 0, 0), [], True)
         dest, client, said = _dest()
-        assert [_codex_walk(sessions, dest, _cutoff(7)) for _ in "12"] == [(3, 2, 0, 0), (0, 0, 0, 0)]
+        os.utime(paths[1])  # written today, the revert reads its stale root, so neither goes until both are stale
+        first = _codex_walk(sessions, dest, _cutoff(7)), [p.exists() for p in paths]
+        _age(paths[1], 10)
+        assert (first, _codex_walk(sessions, dest, _cutoff(7))) == (((3, 0, 0, 0), [True] * 2), (1, 2, 0, 0))
         assert archived_client.objects == client.objects
         assert {k: lzma.decompress(v) for k, v in client.objects.items() if "wire" in k} == jsonl
         assert not any(p.exists() for p in paths)
-        assert not any(_KEPT in line or "another rollout" in line for line in said), said
+        assert [s for s in said if "kept," in s] == [f"  kept, another rollout of its thread is on disk ({paths[1]}): {paths[0]}"], said
 
 
 def _stored(dest, path, key):
@@ -1045,7 +1045,7 @@ def _stored(dest, path, key):
 
 
 def test_codex_keeps_an_unproven_stale_rollout_and_a_fresh_stored_one(tmp):
-    """`_retire_local` refuses a stale one without proof the object is stored
+    """`_retirable` refuses a stale one without proof the object is stored
     (absent, or stored from an earlier state of the file), and a fresh one
     the bucket holds, which it keeps without that log line."""
     for days, skew in ((10, None), (10, 1), (0, 0)):
@@ -1054,8 +1054,8 @@ def test_codex_keeps_an_unproven_stale_rollout_and_a_fresh_stored_one(tmp):
         if skew is not None:
             _stored(dest, path, "sessions/h/t/wire.jsonl")
             dest.manifest["sessions/h/t/wire.jsonl.xz"][0] -= skew
-        assert not _CODEX._retire_local(path, "sessions/h/t/wire.jsonl", dest,
-                                        _cutoff())
+        assert not _CODEX._retirable(path, "sessions/h/t/wire.jsonl", dest,
+                                     _cutoff())
         assert path.exists()
         assert any(_KEPT in line and str(path) in line for line in said) == bool(days), said
 
@@ -1091,14 +1091,13 @@ def test_codex_main_archives_and_saves_the_manifest(tmp):
 
 
 def test_codex_main_keeps_logs_and_fails_a_rollout_it_cannot_store(tmp):
-    """A .zst that is garbage, cut off in or past its head or read by a Python
-    without zstd, or a refused put; the .jsonl beside it still archives."""
-    sessions = Path(tmp) / "sessions"
-    _rollout(sessions, "20", "6-7-8-9-0", {"session_id": "t2", "cwd": "/a"})
-    path = _rollout(sessions, "21", "1-2-3-4-5", {"session_id": "1-2-3-4-5", "cwd": "/a"},
-                    days_old=10, zst=True)
+    """A revert's .zst that is garbage, cut off in or past its head or read by a Python without
+    zstd, or a refused put; its stale root still archives, and stays: its thread goes whole."""
+    sessions, meta = Path(tmp) / "sessions", {"session_id": "1-2-3-4-5", "cwd": "/a"}
+    _rollout(sessions, "20", "1-2-3-4-5", meta, days_old=10)
+    path = _rollout(sessions, "21", "1-2-3-4-5_6-6-6-6-6", meta, days_old=10, zst=True)
     whole = path.read_bytes()
-    wire = f"sessions/{_CODEX.project_hash('/a')}/1-2-3-4-5/wire.jsonl.xz"
+    wire = f"sessions/{_CODEX.project_hash('/a')}/1-2-3-4-5/rollouts/6-6-6-6-6/wire.jsonl.xz"
     for n, (body, module, refused, said) in enumerate((
             (b"not zstd", zstd, (), "unreadable"), (whole, None, (), "unreadable"),
             (whole[:len(whole) // 2], zstd, (), "unreadable"),
@@ -1401,8 +1400,8 @@ def test_codex_keeps_a_stale_rollout_a_live_writer_still_holds(tmp):
                           "{}\n", days_old=10)
             dest, _, said = _dest()
             _stored(dest, path, "sessions/h/t/wire.jsonl")
-            assert not _CODEX._retire_local(path, "sessions/h/t/wire.jsonl", dest,
-                                            _cutoff())
+            assert not _CODEX._retirable(path, "sessions/h/t/wire.jsonl", dest,
+                                         _cutoff())
             assert path.exists()
             assert any("kept, a live writer still holds it" in line for line in said), said
 

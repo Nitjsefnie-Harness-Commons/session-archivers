@@ -86,8 +86,8 @@ subagent's under `subagents/<id>/`; and any other, such as the new rollout a
 revert writes beside the old one
 (`rollout-<timestamp>-<thread-id>_<rollout-id>.jsonl`, with the same
 `session_id` and `cwd`), under `rollouts/<rollout-id>/`. Each is stored with
-its own records and retired like any other. The archiver keeps a rollout
-whose thread-writer lock a live Codex process still holds, however old it is.
+its own records. The archiver keeps a rollout whose thread-writer lock a live
+Codex process still holds, however old it is.
 It archives `~/.codex/archived_sessions/` too, filing each rollout there under
 the key it would have in `sessions/`, and never deletes one there, whatever its
 age: Codex unarchives a thread by moving its rollout back into `sessions/`. A
@@ -102,7 +102,14 @@ way, or the same name in two date directories, are stored once, from the
 newest by modification time (the `sessions/` one on a tie), and none of them
 is deleted while another is on disk; a stale `sessions/` one is logged as kept
 on every run. A `.zst` that will not inflate, or that a Python built without
-`compression.zstd` cannot read, is kept, logged and counted as a failure. After the rollout pass it also prunes
+`compression.zstd` cannot read, is kept, logged and counted as a failure. A
+thread is retired whole: a revert reads the rollout it was made from, so a
+rollout past the retention gate is deleted only together with every other
+rollout of its thread on disk, and while any of them is kept for any reason
+(still recent, not yet verified in the bucket, or one of the reasons above),
+all of them are; a stale one kept that way is logged as kept because another
+rollout of its thread is on disk.
+After the rollout pass it also prunes
 `~/.codex/thread_history_1.sqlite`, Codex's rebuildable projection of the
 rollouts. Codex cannot read a thread's rows there once the rollout is gone,
 and nothing else deletes them. The prune keeps every thread that has a rollout

@@ -118,17 +118,18 @@ the rollout alone decides). It refuses to run when `sessions/` is missing or
 cannot be listed, and skips the run when a Codex writer holds the database for
 more than 30 seconds. Neither case changes the exit code.
 
-Each bucket holds one manifest per machine, `manifests/<id>.json`, which
-records what that machine has stored; `<id>` is a truncated SHA-256 of the
-machine's own id. That is `/etc/machine-id` or `/var/lib/dbus/machine-id` where
-the OS keeps one, and otherwise a random id the first real run generates and
-keeps in `~/.session-archivers/machine-id` (a dry run writes none). Deleting
-or emptying that file gives the machine a new manifest, every file still on
-disk uploads again, and the old manifest stays in the bucket; a file that
-cannot be read stops the run instead. Earlier releases named the manifest of
-a machine with no OS id by its hostname's hash instead; the first run since
-reads that one, so nothing uploads again, and deletes it once the manifest is
-saved under its new name.
+Each bucket holds one manifest per machine that has stored anything there,
+`manifests/<id>.json`, which records what it stored and is written only by a
+run that changed it; `<id>` is a truncated SHA-256 of the machine's own id.
+That is `/etc/machine-id` or `/var/lib/dbus/machine-id` where the OS keeps one,
+and otherwise a random id the first real run generates and keeps in
+`~/.session-archivers/machine-id` (a dry run writes none). Deleting or emptying
+that file gives the machine a new manifest, every file still on disk uploads
+again, and the old manifest stays in the bucket; a file that cannot be read
+stops the run instead. Earlier releases named the manifest of a machine with no
+OS id by its hostname's hash instead; the first run since reads that one, so
+nothing uploads again, and deletes it once the manifest is saved under its new
+name.
 
 ## Configuration
 

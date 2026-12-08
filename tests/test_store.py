@@ -237,7 +237,7 @@ def test_a_store_only_ever_touches_the_bucket_it_was_given(tmp):
     assert not dest.upload_bytes(b"{}", "sessions/h/project.json"), "recorded, so not stored twice"
     dest.save_manifest()
     assert (client.puts, client.objects["sessions/h/project.json"], dest.remote["sessions/h/project.json"],
-            client.deletes) == (["sessions/h/project.json", _STORE.manifest_key()], b"{}", 2, [])
+            client.deletes) == (["sessions/h/project.json"], b"{}", 2, []), "and no manifest: none changed"
     # Nothing in Store is module-level, so two can coexist in one process.
     claude_client = _util.FakeS3("claude")
     _STORE.Store(claude_client, "claude", [].append).upload_bytes(b"a", "k")
@@ -250,23 +250,21 @@ def test_a_store_only_ever_touches_the_bucket_it_was_given(tmp):
 def test_a_hostname_named_manifest_is_read_until_the_new_one_is_saved(tmp):
     """A machine with no OS id once named it by its hostname's hash. Its
     entries carry over, so nothing re-uploads; the old object goes once the
-    new one is written, a failed delete at the next save. A reader fetches
-    the manifest with get_object and json.loads, nothing else."""
+    new one is written, changed or not, a failed delete at the next save. A
+    reader fetches the manifest with get_object and json.loads, nothing else."""
     legacy = _named(socket.gethostname())
     dest, client, said = _store()
     client.objects = {legacy: b'{"k": [1, 2]}'}
     client.fail_deletes.add(legacy)
-    for loaded in ({"k": [1, 2]}, {"k": [1, 2], "n": [3, 4]}):
+    for _ in range(3):
         dest.inventory()
-        assert dest.load_manifest() == loaded and dest.holds_legacy_manifest()
-        dest.manifest["n"] = [3, 4]
+        assert dest.load_manifest() == {"k": [1, 2]}
         dest.save_manifest()
         client.fail_deletes.clear()
     key = _STORE.manifest_key()
-    assert json.loads(client.objects[key]) == {"k": [1, 2], "n": [3, 4]}
-    assert (legacy in client.objects, client.deletes, dest.holds_legacy_manifest()) == (False, [legacy], False)
-    assert said == [f"manifest saved: {key} (2 entries)", f"  legacy manifest delete failed: "
-                    f"{legacy}: delete refused: {legacy}", f"manifest saved: {key} (2 entries)"]
+    assert (client.puts, client.deletes, sorted(client.objects)) == ([key, key], [legacy], [key]), "run 3 is idle"
+    assert said == [f"manifest saved: {key} (1 entries)", f"  legacy manifest delete failed: "
+                    f"{legacy}: delete refused: {legacy}", f"manifest saved: {key} (1 entries)"]
 
 
 def test_a_machine_with_an_os_id_leaves_a_hostname_named_manifest_alone(tmp):
@@ -274,11 +272,26 @@ def test_a_machine_with_an_os_id_leaves_a_hostname_named_manifest_alone(tmp):
     _STORE.MACHINE_ID_SOURCES = (_write(Path(tmp) / "os", "os-id"),)
     dest, client, _ = _store()
     client.objects = {_named(socket.gethostname()): b'{"k": [1, 2]}'}
-    for _ in range(2):  # run 2's inventory lists its own
+    for loaded in ({}, {"n": [3, 4]}):  # run 2's inventory lists its own
         dest.inventory()
-        assert dest.load_manifest() == {} and not dest.holds_legacy_manifest()
+        assert dest.load_manifest() == loaded
+        dest.manifest["n"] = [3, 4]
         dest.save_manifest()
     assert (client.deletes, sorted(client.objects)) == ([], sorted([_named(socket.gethostname()), _named("os-id")]))
+
+
+def test_only_a_manifest_the_run_changed_is_written(tmp):
+    key = _STORE.manifest_key()
+    for dry, grown, puts in ((False, False, []), (False, True, ["k/w.jsonl.xz", key]), (True, False, []), (True, True, [])):
+        src = _write(Path(tmp) / f"{dry}{grown}.jsonl", "x\n" * 100)
+        dest, client, said = _store(dry_run=dry)
+        client.objects = {"k/w.jsonl.xz": b"", key: json.dumps({"k/w.jsonl.xz": _sig(src)}).encode("utf-8")}
+        dest.inventory()
+        dest.load_manifest()
+        dest.upload_file(_write(src, "x\n" * 101) if grown else src, "k/w.jsonl")
+        dest.save_manifest()
+        assert (client.puts, json.loads(client.objects[key])) == (puts, dest.manifest), (dry, grown)
+        assert ("DRY put manifest" in "".join(said)) == (dry and grown), (dry, grown)
 
 
 def test_an_absent_corrupt_or_wrong_shape_manifest_reads_as_empty(tmp):
@@ -433,21 +446,6 @@ def test_a_same_size_object_with_no_recorded_signature_is_replaced_once(tmp):
         assert dest.manifest == {key: _sig(src)}, key
 
 
-def test_a_manifest_written_before_plain_signatures_is_honoured(tmp):
-    dest, client, _ = _store()
-    src = _write(Path(tmp) / "wire.jsonl", "x\n" * 100)
-    client.objects = {
-        "k/wire.jsonl.xz": lzma.compress(src.read_bytes()),
-        _STORE.manifest_key(): json.dumps(
-            {"k/wire.jsonl.xz": _sig(src)}).encode("utf-8"),
-    }
-    dest.inventory()
-    dest.load_manifest()
-    assert dest.holds(src, "k/wire.jsonl")
-    assert not dest.upload_file(src, "k/wire.jsonl")
-    assert client.puts == []
-
-
 def test_the_manifest_object_is_never_compressed_on_the_upload_path(tmp):
     """It is read back with json.loads; an xz'd manifest is unreadable.
     Nor does it record a signature for itself, so it is always written."""
@@ -483,7 +481,6 @@ def test_a_dry_run_puts_nothing_and_names_what_a_real_run_stores(tmp):
     finally:
         _STORE.lzma.compress = original
     assert dest.upload_bytes(b"12345", "k")
-    assert dest.holds_legacy_manifest()
     dest.save_manifest()
     assert (client.puts, client.deletes, dest.manifest) == ([], [], {})
     assert not (Path(tmp) / "machine-id").exists(), "a dry run kept an id"

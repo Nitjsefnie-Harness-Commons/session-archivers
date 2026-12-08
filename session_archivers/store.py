@@ -252,6 +252,7 @@ class Store:
         self.dry_run = dry_run
         self.remote = {}
         self.manifest = {}
+        self._loaded = {}
         # Keys a dry run reported it would upload; never filled in a real run.
         self._planned = set()
 
@@ -282,18 +283,17 @@ class Store:
             if isinstance(manifest, dict):
                 self.manifest = manifest
                 break
+        self._loaded = dict(self.manifest)
         return self.manifest
 
-    def holds_legacy_manifest(self):
-        '''True while the inventory holds this machine's manifest under its
-        legacy name, which only `save_manifest` retires.'''
-        return _legacy_manifest_key(manifest_key(self.dry_run)) in self.remote
-
     def save_manifest(self):
-        '''Write this machine's manifest, then delete the legacy-named one the
-        inventory holds: after the write, so a failed write loses no entries.'''
+        '''Write this machine's manifest if the run changed it (a dry run: if
+        it planned an upload) or the inventory holds the legacy-named one,
+        then delete that: after the write, so a failed write loses no entries.'''
         key = manifest_key(self.dry_run)
         legacy = _legacy_manifest_key(key)
+        if legacy not in self.remote and not self._planned and self.manifest == self._loaded:
+            return
         if self.dry_run:
             self.log(f'  DRY put manifest {key} ({len(self.manifest):,} entries)')
             if legacy in self.remote:

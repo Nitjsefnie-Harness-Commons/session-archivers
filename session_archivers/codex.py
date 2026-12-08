@@ -483,11 +483,10 @@ def main():
         log(f'remote inventory: {len(dest.remote):,} objects in bucket {BUCKET!r}')
 
         uploaded, deleted, failed, skipped = archive_rollouts(dest, cutoff)
-        if uploaded or dest.holds_legacy_manifest():
-            try:
-                dest.save_manifest()  # a dry run's only logs what it would do
-            except Exception as e:  # pylint: disable=broad-except
-                log(f'manifest save failed: {type(e).__name__}: {e}')
+        try:
+            dest.save_manifest()  # a dry run's only logs what it would do
+        except Exception as e:  # pylint: disable=broad-except
+            log(f'manifest save failed: {type(e).__name__}: {e}')
         log(f'done: uploaded={uploaded} deleted={deleted} '
             f'failed={failed} skipped={skipped}')
         prune_thread_history(log, args.dry_run)

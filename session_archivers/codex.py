@@ -9,14 +9,16 @@ Designed to run hourly via cron. Behaviour per run:
    silently.
 2. For every rollout under ~/.codex/sessions/YYYY/MM/DD/ or
    ~/.codex/archived_sessions/, .jsonl or the .jsonl.zst Codex compresses
-   an old one to, read its session_meta head, derive its key, upload the
-   JSONL (skipped while its manifest signature matches).
+   an old one to, read its session_meta head and derive its key. Upload the
+   JSONL of each key's newest rollout, the sessions/ one on an mtime tie
+   (skipped while its manifest signature matches).
 3. Publish one sessions/<hash>/project.json marker per project so the
    dashboard can show a path instead of a hash.
 4. Delete a sessions/ rollout once the bucket verifiably holds it AND it
    is older than DAYS, unless a live Codex writer still holds its
-   thread-writer lock. Never one in archived_sessions/: Codex unarchives a
-   thread by moving its rollout back, and fails once it is gone.
+   thread-writer lock or another rollout of its key is on disk. Never one
+   in archived_sessions/: Codex unarchives a thread by moving its rollout
+   back, and fails once it is gone.
 5. Log a one-liner summary to ~/.codex/archive-codex-sessions.log.
 6. Prune ~/.codex/thread_history_1.sqlite: drop the rows of every thread
    whose rollout is no longer on disk (see prune_thread_history).
@@ -371,28 +373,48 @@ def _retire_local(path, key, dest, cutoff):
         return False
 
 
+def _log_kept_shared(dest, paths):
+    '''Log each sessions/ rollout kept because its key has another one.
+
+    Deleting the newest would leave an older one to be stored over it next
+    run; deleting an older one would lose bytes the bucket never held.
+    '''
+    for path in paths:
+        if path.parent != ARCHIVED_SESSIONS_DIR:
+            other = next(p for p in paths if p != path)
+            dest.log(f'  kept {path}, another rollout of its thread is on disk: {other}')
+
+
 def archive_rollouts(dest, cutoff):
-    '''Upload every rollout, then delete the sessions/ ones past the
-    retention gate.'''
+    '''Upload the newest rollout of every key, then delete the sessions/ one
+    past the retention gate when it is its key's only rollout.'''
     tally = Counter()
     projects = {}
+    by_key = {}
 
     for path in find_rollouts():
         try:
             meta = read_session_meta(path)
+            key = rollout_key(path, meta)
+            mtime = path.stat().st_mtime_ns if key else 0
         except Exception as e:  # pylint: disable=broad-except
             # A head that cannot be read, such as a .zst that will not
             # inflate: kept, and the run fails.
             dest.log(f'unreadable: {path} err={e}')
             tally['failed'] += 1
             continue
-        key = rollout_key(path, meta)
         if key is None or meta is None:
             # No session_meta: a truncated or still-opening rollout. Left in
             # place; the next run picks it up once the head is written.
             tally['skipped'] += 1
             continue
         projects[project_hash(meta.get('cwd'))] = meta.get('cwd')
+        # Ranked by mtime, a tie to sessions/: Codex writes only there.
+        by_key.setdefault(key, []).append(
+            (mtime, path.parent != ARCHIVED_SESSIONS_DIR, path))
+
+    for key, ranked in by_key.items():
+        path = max(ranked)[2]
         try:
             if dest.upload_file(path, key, read=_rollout_bytes):
                 tally['uploaded'] += 1
@@ -400,7 +422,9 @@ def archive_rollouts(dest, cutoff):
             dest.log(f'upload failed: {path} err={e}')
             tally['failed'] += 1
             continue
-        if (path.parent != ARCHIVED_SESSIONS_DIR
+        if len(ranked) > 1:
+            _log_kept_shared(dest, [p for *_, p in ranked])
+        elif (path.parent != ARCHIVED_SESSIONS_DIR
                 and _retire_local(path, key, dest, cutoff)):
             tally['deleted'] += 1
 

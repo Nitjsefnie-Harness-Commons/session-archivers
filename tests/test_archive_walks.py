@@ -20,6 +20,7 @@ import contextlib
 import hashlib
 import json
 import os
+import socket
 import sqlite3
 import sys
 import time
@@ -510,7 +511,7 @@ def test_claude_main_dry_run_writes_nothing_to_the_bucket(tmp):
     client = _util.FakeS3(_BUCKET)
     code, _ = _claude_main(tmp, ["--dry-run"], client)
     assert code == 0
-    assert client.puts == []
+    assert client.puts == [] and not (Path(tmp) / "machine-id").exists()
 
 
 def _glm_entries():
@@ -1101,6 +1102,7 @@ def test_codex_publishes_one_marker_per_project_not_per_rollout(tmp):
 
 
 def test_codex_main_archives_and_saves_the_manifest(tmp):
+    """Saved with nothing uploaded too while its hostname-named one waits to go."""
     sessions = Path(tmp) / "sessions"
     _rollout(sessions, "21", "1-2-3-4-5", {"session_id": "t", "cwd": "/proj"})
     client = _util.FakeS3(_BUCKET)
@@ -1110,6 +1112,10 @@ def test_codex_main_archives_and_saves_the_manifest(tmp):
     assert f"sessions/{_CODEX.project_hash('/proj')}/t/wire.jsonl.xz" in client.objects
     assert _STORE.manifest_key() in client.objects
     assert "uploaded=2 deleted=0 failed=0 skipped=0" in out
+    legacy = f"manifests/{hashlib.sha256(socket.gethostname().encode()).hexdigest()[:16]}.json"
+    client.objects[legacy] = b"{}"
+    out = _run_main(_CODEX, tmp, ["archive-codex-sessions"], client, SESSIONS_DIR=sessions)[1]
+    assert "uploaded=0 deleted=0" in out and legacy not in client.objects
 
 
 def test_codex_main_returns_one_when_an_upload_failed(tmp):
@@ -1843,29 +1849,18 @@ def test_kimi_main_archives_all_three_sources(tmp):
     assert "done — uploaded=9 deleted=0 failures=0" in out
 
 
-def test_kimi_main_returns_one_when_an_upload_failed(tmp):
-    kimi_dir = Path(tmp) / "kimi"
-    kc = Path(tmp) / "absent-kc"
-    _write(kimi_dir / "user-history" / "hash1.jsonl", "{}\n")
-    client = _util.FakeS3(_BUCKET)
-    client.fail_puts.add("user-history/hash1.jsonl.xz")
-    code, out = _run_main(_KIMI, tmp, ["archive-kimi-sessions"], client,
-                          **_kimi_main_dirs(tmp, kimi_dir, kc))
-    assert code == 1
-    assert "failures=1" in out
-
-
-def test_kimi_main_logs_a_failed_manifest_save_without_failing_the_run(tmp):
-    kimi_dir = Path(tmp) / "kimi"
-    kc = Path(tmp) / "absent-kc"
-    _write(kimi_dir / "user-history" / "hash1.jsonl", "{}\n")
-    client = _util.FakeS3(_BUCKET)
-    client.fail_puts.add(_STORE.manifest_key())
-    code, out = _run_main(_KIMI, tmp, ["archive-kimi-sessions"], client,
-                          **_kimi_main_dirs(tmp, kimi_dir, kc))
-    assert code == 0
-    assert "manifest save failed" in out
-    assert "user-history/hash1.jsonl.xz" in client.objects
+def test_kimi_main_fails_the_run_on_a_failed_upload_not_a_manifest_save(tmp):
+    """As for claude: a failed manifest save is logged and costs the next run."""
+    for refused, code, said in (("user-history/hash1.jsonl.xz", 1, "failures=1"),
+                                (_STORE.manifest_key(), 0, "manifest save failed")):
+        home = Path(tmp) / str(code)
+        _write(home / "kimi" / "user-history" / "hash1.jsonl", "{}\n")
+        client = _util.FakeS3(_BUCKET)
+        client.fail_puts.add(refused)
+        run = _run_main(_KIMI, home, ["archive-kimi-sessions"], client,
+                        **_kimi_main_dirs(home, home / "kimi", home / "absent-kc"))
+        assert run[0] == code and said in run[1], (refused, run)
+        assert ("user-history/hash1.jsonl.xz" in client.objects) == (code == 0), refused
 
 
 def test_kimi_main_dry_run_writes_nothing_to_the_bucket(tmp):
@@ -1876,7 +1871,7 @@ def test_kimi_main_dry_run_writes_nothing_to_the_bucket(tmp):
     code, out = _run_main(_KIMI, tmp, ["archive-kimi-sessions", "--dry-run"],
                           client, **_kimi_main_dirs(tmp, kimi_dir, kc))
     assert code == 0
-    assert client.puts == []
+    assert client.puts == [] and not (Path(tmp) / "machine-id").exists()
     assert "DRY upload" in out
 
 

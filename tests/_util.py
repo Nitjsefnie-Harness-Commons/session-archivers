@@ -197,7 +197,8 @@ def runner(tests, tmp_prefix="archivertests_"):
     Each test takes one argument: an isolated temp dir, handed over fully
     resolved -- macOS resolves /var to /private/var, and a suite comparing a
     path it was given against a path the code produced would otherwise see two
-    spellings of the same directory and call them different.
+    spellings of the same directory and call them different. It is the home
+    of the test's machine id too: no OS id, and the id file `<dir>/machine-id`.
     """
     failed = []
     skipped = []
@@ -206,6 +207,8 @@ def runner(tests, tmp_prefix="archivertests_"):
         for t in tests:
             d = os.path.join(tmp, t.__name__)
             os.makedirs(d, exist_ok=True)
+            if store := sys.modules.get("session_archivers.store"):
+                store.MACHINE_ID_SOURCES, store.MACHINE_ID_FILE = (), Path(d) / "machine-id"
             try:
                 t(d)
                 print(f"  PASS  {t.__name__}")

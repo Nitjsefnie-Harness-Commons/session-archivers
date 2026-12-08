@@ -39,7 +39,10 @@ same way:
 import hashlib
 import json
 import lzma
+import os
+import secrets
 import socket
+import tempfile
 from pathlib import Path
 
 import boto3
@@ -57,32 +60,77 @@ reader than the handful of bytes a small file loses."""
 
 MANIFEST_PREFIX = 'manifests'
 
+MACHINE_ID_SOURCES = (Path('/etc/machine-id'), Path('/var/lib/dbus/machine-id'))
+"""Where an OS keeps its own random per-install id, if it keeps one."""
+
+MACHINE_ID_FILE = Path.home() / '.session-archivers' / 'machine-id'
+"""The random id a machine with neither generates once and keeps."""
+
+_DRY_RUN_ID = secrets.token_hex(16)
+"""A dry run's id while there is none to read: it may write no file."""
+
 
 def is_text(key):
     return key.endswith(TEXT_SUFFIXES)
 
 
-def machine_hash():
-    '''Stable opaque id for this machine: sha256 of /etc/machine-id (Linux)
-    or the hostname (other OSes), truncated.
+def _read_id(path):
+    try:
+        return path.read_text(encoding='utf-8').strip()
+    except OSError:
+        return ''
 
-    Hashed so the manifest object name does not leak the raw hostname.
-    '''
-    mid = ''
-    for path in ('/etc/machine-id', '/var/lib/dbus/machine-id'):
-        try:
-            mid = Path(path).read_text(encoding='utf-8').strip()
-        except OSError:
-            mid = ''
-        if mid:
-            break
-    if not mid:
-        mid = socket.gethostname()
+
+def _os_machine_id():
+    for path in MACHINE_ID_SOURCES:
+        if mid := _read_id(path):
+            return mid
+    return ''
+
+
+def _kept_id():
+    '''A new random id, kept in MACHINE_ID_FILE; or the one another archiver
+    kept there first, so two starting at once name one manifest.'''
+    MACHINE_ID_FILE.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=MACHINE_ID_FILE.parent)
+    mid = secrets.token_hex(16)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as fh:
+            fh.write(mid)
+        # A link takes the name only while it is free, and names a file that
+        # is already whole; an exclusive open could be read still empty.
+        os.link(tmp, MACHINE_ID_FILE)
+    except FileExistsError:
+        mid = _read_id(MACHINE_ID_FILE)
+    finally:
+        os.unlink(tmp)
+    return mid
+
+
+def _hashed(mid):
     return hashlib.sha256(mid.encode('utf-8')).hexdigest()[:16]
 
 
-def manifest_key():
-    return f'{MANIFEST_PREFIX}/{machine_hash()}.json'
+def machine_hash(dry_run=False):
+    '''Stable opaque id for this machine: the truncated sha256 of the OS's
+    own id, else of the one in MACHINE_ID_FILE, which the first real run makes.
+
+    Hashed so the manifest object name does not leak the raw id; never of a
+    hostname, which anyone can guess and hash.
+    '''
+    return _hashed(_os_machine_id() or _read_id(MACHINE_ID_FILE)
+                   or (_DRY_RUN_ID if dry_run else _kept_id()))
+
+
+def manifest_key(dry_run=False):
+    return f'{MANIFEST_PREFIX}/{machine_hash(dry_run)}.json'
+
+
+def _legacy_manifest_key(key):
+    '''The name this machine's manifest `key` had while a machine with no OS
+    id was named by its hostname; None where it is still the name.'''
+    legacy = f'{MANIFEST_PREFIX}/{_hashed(_os_machine_id() or socket.gethostname())}.json'
+    return None if legacy == key else legacy
 
 
 def _signature(st):
@@ -180,24 +228,41 @@ class Store:
 
     def load_manifest(self):
         '''Fetch this machine's manifest. Absent (first run) or unreadable →
-        empty, which costs one re-upload and never a failed run.'''
-        try:
-            body = self.client.get_object(
-                Bucket=self.bucket, Key=manifest_key())['Body'].read()
-            manifest = json.loads(body)
-        except Exception:  # pylint: disable=broad-except
-            manifest = {}
-        self.manifest = manifest if isinstance(manifest, dict) else {}
+        the one under its legacy name, so its signatures carry over; that too
+        → empty, which costs one re-upload and never a failed run.'''
+        key = manifest_key(self.dry_run)
+        self.manifest = {}
+        for name in filter(None, (key, _legacy_manifest_key(key))):
+            try:
+                manifest = json.loads(self.client.get_object(
+                    Bucket=self.bucket, Key=name)['Body'].read())
+            except Exception:  # pylint: disable=broad-except
+                continue
+            if isinstance(manifest, dict):
+                self.manifest = manifest
+                break
         return self.manifest
 
+    def holds_legacy_manifest(self):
+        '''True while the inventory holds this machine's manifest under its
+        legacy name, which only `save_manifest` retires.'''
+        return _legacy_manifest_key(manifest_key(self.dry_run)) in self.remote
+
     def save_manifest(self):
-        key = manifest_key()
+        '''Write this machine's manifest, then delete the legacy-named one the
+        inventory holds: after the write, so a failed write loses no entries.'''
+        key = manifest_key(self.dry_run)
+        legacy = _legacy_manifest_key(key)
         if self.dry_run:
             self.log(f'  DRY put manifest {key} ({len(self.manifest):,} entries)')
+            if legacy in self.remote:
+                self.log(f'  DRY delete legacy manifest {legacy}')
             return
         body = json.dumps(self.manifest, separators=(',', ':')).encode('utf-8')
         self.client.put_object(Bucket=self.bucket, Key=key, Body=body)
         self.log(f'manifest saved: {key} ({len(self.manifest):,} entries)')
+        if legacy in self.remote:
+            self._delete(legacy, 'legacy manifest')
 
     def holds(self, local_path, key):
         '''True when the bucket holds `key`, in either storage form, as
@@ -337,10 +402,14 @@ class Store:
         bytes are no longer the file's.
         '''
         self.manifest.pop(key, None)
-        if key not in self.remote:
-            return
+        if key in self.remote:
+            self._delete(key, 'stale-twin')
+
+    def _delete(self, key, what):
+        '''Delete `key`, logging a failure rather than raising it: every
+        caller has already stored what supersedes the object.'''
         try:
             self.client.delete_object(Bucket=self.bucket, Key=key)
             self.remote.pop(key, None)
         except Exception as e:  # pylint: disable=broad-except
-            self.log(f'  stale-twin delete failed: {key}: {e}')
+            self.log(f'  {what} delete failed: {key}: {e}')

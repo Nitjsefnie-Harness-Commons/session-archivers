@@ -207,6 +207,9 @@ jobs:
       - name: Self-test the coverage floor ratchet
         run: python3 .github/scripts/ratchet_thresholds.py --self-test
 
+      - name: Self-test the perf gate
+        run: python3 .github/scripts/perf_gate.py --self-test
+
       - name: Self-test the fold
         run: python3 .github/scripts/aggregate_gate.py --self-test
 

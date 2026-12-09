@@ -13,7 +13,8 @@ Behaviour per run:
        and filed under the bucket of EVERY family it names — claude
        (Anthropic), zai (GLM), local (a local inference server), openrouter
        (sessions served through OpenRouter's Anthropic-compatible endpoint,
-       recognised by their `gen-` message ids). A session naming no known
+       recognised by a `gen-` message id or a catalog-slug model id, though
+       a `local/` model id is always local). A session naming no known
        family (only unknown model ids, or no model recorded) is NOT archived
        anywhere: it is logged and left in place. Upload (skipped while the
        manifest signature matches; idempotent), then delete locally if
@@ -27,15 +28,15 @@ Behaviour per run:
        every family's bucket verifiably holds every file in it.
 4. Log a one-liner summary to ~/.claude/cleanup-sessions.log.
 
-Only the WALK is here. The destination — key layout, compression, manifest,
-inventory — lives in store.py and uploads.py, and the host-side scaffolding —
-logging, locking, the retention predicate — in runtime.py, both shared with
-the Kimi and Codex archivers; provider.py classifies transcripts for the
-per-provider split.
+Only the WALK is here. The destination — compression, manifest, inventory —
+lives in store.py and uploads.py, and the host-side scaffolding — logging,
+locking, the retention predicate — in runtime.py, both shared with the Kimi
+and Codex archivers; provider.py classifies transcripts for the per-provider
+split.
 
 Flags:
   --days N    retention threshold for the delete gate (default 3)
-  --dry-run   preview every action; no R2 puts, no local removals
+  --dry-run   preview: upload and delete nothing; still writes lock and log
 
 A bucket that cannot be listed is logged and skipped; the run goes on.
 
@@ -52,10 +53,9 @@ from pathlib import Path
 from . import provider, runtime, store, uploads
 from .settings import setting
 
-# R2 targets. Credentials and account live in the `env` block of
-# ~/.agent-bundle/settings.json, never here — this file ships in the bundle and
-# is mirrored to a public git repository, so a literal key would travel with
-# the code to every machine that installs it. See store.r2_config.
+# R2 targets. Credentials and account come from settings.py's sources, never
+# from here: a literal key would travel with the code to every machine that
+# installs it. See store.r2_config.
 BUCKET = setting('R2_BUCKET_CLAUDE', 'claude')
 # GLM sessions arrive through the same Claude Code tree as Anthropic ones —
 # same projects layout, same key layout — but they are a different provider's
@@ -65,8 +65,8 @@ ZAI_BUCKET = setting('R2_BUCKET_ZAI', 'zai')
 # Anthropic-compatible endpoint: same tree, a third provider's data.
 LOCAL_BUCKET = setting('R2_BUCKET_LOCAL', setting('R2_BUCKET_LLAMA', 'local'))
 # And a fourth: sessions served through OpenRouter's Anthropic-compatible
-# endpoint. Their model ids name OpenRouter's catalog, so recognition runs on
-# the `gen-` assistant message id — see provider.OPENROUTER_ID_PREFIX.
+# endpoint, recognised by a `gen-` message id or a catalog-slug model id —
+# see provider.OPENROUTER_ID_PREFIX and provider.OPENROUTER_SLUG.
 OPENROUTER_BUCKET = setting('R2_BUCKET_OPENROUTER', 'openrouter')
 
 CLAUDE_DIR = Path.home() / '.claude'

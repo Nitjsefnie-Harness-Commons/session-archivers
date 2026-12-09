@@ -18,13 +18,13 @@ Behaviour per run:
 Steps 3-5 delete a stale path only once the bucket verifiably holds all
 of it; Kimi-Code keeps a session with a wire.jsonl[.xz] no leg uploads.
 
-Only the WALKS are here. The destination — key layout, compression, manifest,
-inventory — lives in store.py and uploads.py, the host side — logging,
-locking, the retention predicate — in runtime.py.
+Only the WALKS are here. The destination — compression, manifest, inventory —
+lives in store.py and uploads.py, the host side — logging, locking, the
+retention predicate — in runtime.py.
 
 Flags:
   --days N    retention threshold for the delete gate (default 3)
-  --dry-run   preview every action; no R2 puts, no local removals
+  --dry-run   preview: upload and delete nothing; still writes lock and log
 
 Exit code: 1 if `failures=` > 0 or the run raised, else 0.
 '''

@@ -1533,6 +1533,8 @@ def test_kimi_walks_on_a_machine_without_their_dirs(tmp):
     assert _legacy_walk(absent, dest, 0) == _kc_walk(absent, dest, 0) == (0, 0, 0)
     with sandbox(_KIMI, USER_HISTORY_DIR=absent):
         assert _KIMI.archive_user_history(dest, 0) == (0, 0, 0)
+    with sandbox(_KIMI, USER_HISTORY_DIR=_write(Path(tmp) / "gone" / "h.jsonl", "{}\n").parent), mock.patch.object(Path, "stat", side_effect=FileNotFoundError):
+        assert _KIMI.archive_user_history(dest, 0) == (0, 0, 0)  # a history file gone by the walk's stat
 
 
 def test_kimi_deletes_stale_user_history_stored_past_the_first_page(tmp):
@@ -1556,7 +1558,7 @@ def test_kimi_user_history_keeps_a_file_whose_upload_was_silently_skipped(tmp):
     dest, client, said = _skipping_dest("h.jsonl")
     with sandbox(_KIMI, USER_HISTORY_DIR=hist):
         assert _KIMI.archive_user_history(dest, _cutoff()) == (0, 0, 0)
-    assert dest.skipped == ["user-history/h.jsonl"] * 2  # asked before the keep step, then the upload
+    assert dest.skipped == ["user-history/h.jsonl"]
     assert client.objects == {} and stale.exists()
     assert any(_KEPT in line and str(stale) in line for line in said), said
 
@@ -1593,18 +1595,33 @@ def test_kimi_user_history_keeps_what_the_next_file_of_its_name_does_not_extend(
         assert (history, [k for k in client.puts if k in history]) == ({_HKEY: new, **kept}, [_HKEY, *kept, _HKEY]), new
 
 
+def test_kimi_user_history_uploads_nothing_unread_over_a_key_after_a_held_check(tmp):
+    """Another machine stored its own over the key; a file appended after its held check waits for the next run, which keeps that first."""
+    entry = _write(Path(tmp) / "h.jsonl", _OLD)
+
+    class _Appending(_STORE.Store):  # pylint: disable=too-few-public-methods
+        def needs(self, key, sig):  # Kimi CLI appends a prompt right after the walk's stat
+            entry.write_bytes(entry.read_bytes() + _NEW)
+            return super().needs(key, sig)
+    client = _util.FakeS3(_BUCKET)
+    assert _history_run(client, entry.parent) == (1, 0, 0)
+    client.objects[_HKEY] = theirs = lzma.compress(b"theirs")
+    assert _history_run(client, entry.parent, _Appending) == (0, 0, 0) and client.objects[_HKEY] == theirs
+    assert _history_run(client, entry.parent) == (2, 0, 0) and f"user-history/h/{hashlib.sha256(b'theirs').hexdigest()}.jsonl.xz" in client.objects
+
+
 def test_kimi_user_history_keeps_a_plain_form_before_dropping_it_and_a_dry_run_keeps_nothing(tmp):
     plain = _HKEY.removesuffix(".xz")
-    for dry_run, puts, deletes in ((True, [], []), (False, [_KEPT_OLD, _HKEY], [plain])):
+    for dry_run, xz, puts, deletes in ((True, _OLD, [], []), (False, _NEW[:9], [_KEPT_OLD, _HKEY], [plain])):
         stale = _write(Path(tmp) / str(dry_run) / "h.jsonl", _NEW, days_old=10)
         dest, client, said = _dest(dry_run)
-        client.objects = {_HKEY: lzma.compress(_NEW[:9]), plain: _OLD}  # the file extends the first only
+        client.objects = {_HKEY: lzma.compress(xz), plain: _OLD}  # a twin of one content, then one the file extends
         dest.inventory()
         with sandbox(_KIMI, USER_HISTORY_DIR=stale.parent):
             assert _KIMI.archive_user_history(dest, _cutoff()) == (2, 1, 0)
         assert (client.puts, client.deletes, stale.exists()) == (puts, deletes, dry_run), dry_run
         assert dry_run or {k: lzma.decompress(v) for k, v in client.objects.items()} == {_HKEY: _NEW, _KEPT_OLD: _OLD}
-        assert not dry_run or f"  DRY rm {stale}" in said and any(line.startswith(f"  DRY upload {_KEPT_OLD} (") for line in said), said
+        assert not dry_run or f"  DRY rm {stale}" in said and [line.startswith(f"  DRY upload {_KEPT_OLD} (") for line in said].count(True) == 1, said
 
 
 def test_kimi_user_history_uploads_nothing_over_what_it_could_not_read_or_keep(tmp):

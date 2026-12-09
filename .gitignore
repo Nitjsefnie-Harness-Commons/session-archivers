@@ -89,6 +89,7 @@
 !/session_archivers/runtime.py
 !/session_archivers/settings.py
 !/session_archivers/store.py
+!/session_archivers/uploads.py
 
 # ─── tests ───
 !/tests/

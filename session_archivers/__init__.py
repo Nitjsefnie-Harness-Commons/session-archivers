@@ -16,6 +16,8 @@ so a dashboard reads all three the same way. That half lives in two modules:
 
   * `store.py`   — the destination. Compression, manifest, inventory, the
                    upload forms. Takes the bucket name as an argument.
+  * `uploads.py` — how store.py stores a file: which keys go xz, at what
+                   preset, and the signature its manifest records.
   * `runtime.py` — the host. Logging, the lock, the retention predicate, the
                    local scratch sweeps.
   * `provider.py` — which model families a transcript names: zai (GLM),

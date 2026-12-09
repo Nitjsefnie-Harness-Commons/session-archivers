@@ -1,0 +1,27 @@
+"""How store.py stores a file: which keys go xz, at what preset, and the
+signature its manifest records for the file."""
+
+MANIFEST_PREFIX = 'manifests'
+
+XZ_PRESET = 9
+"""Favours ratio over speed. The per-run volume is recently-active sessions
+only, so the CPU cost is bounded."""
+
+TEXT_SUFFIXES = ('.jsonl', '.txt', '.json', '.js')
+"""Always stored compressed, even when tiny — uniformity is worth more to a
+reader than the handful of bytes a small file loses."""
+
+
+def is_text(key):
+    return key.endswith(TEXT_SUFFIXES)
+
+
+def _signature(st):
+    '''The manifest's record of a stored file: a list, as JSON reads it back.'''
+    return [st.st_mtime_ns, st.st_size]
+
+
+def _dir_keys(local_dir, prefix):
+    for path in local_dir.rglob('*'):
+        if path.is_file():
+            yield path, f'{prefix}/{path.relative_to(local_dir).as_posix()}'

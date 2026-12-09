@@ -52,16 +52,7 @@ import boto3
 from botocore.config import Config
 
 from .settings import required, setting
-
-XZ_PRESET = 9
-"""Favours ratio over speed. The per-run volume is recently-active sessions
-only, so the CPU cost is bounded."""
-
-TEXT_SUFFIXES = ('.jsonl', '.txt', '.json', '.js')
-"""Always stored compressed, even when tiny — uniformity is worth more to a
-reader than the handful of bytes a small file loses."""
-
-MANIFEST_PREFIX = 'manifests'
+from .uploads import MANIFEST_PREFIX, XZ_PRESET, _dir_keys, _signature, is_text
 
 MACHINE_ID_SOURCES = (Path('/etc/machine-id'), Path('/var/lib/dbus/machine-id'))
 """Where an OS keeps its own random per-install id, if it keeps one."""
@@ -76,10 +67,6 @@ _PUBLISH = os.rename if sys.platform == 'win32' else os.link
 """Names a whole file MACHINE_ID_FILE only while that name is free. A POSIX
 rename would replace it; a Windows link would leave a second name to delete,
 which fails while another archiver reads the file."""
-
-
-def is_text(key):
-    return key.endswith(TEXT_SUFFIXES)
 
 
 def _read_id(path):
@@ -174,20 +161,9 @@ def _legacy_manifest_key(key):
     return None if legacy == key else legacy
 
 
-def _signature(st):
-    '''The manifest's record of a stored file: a list, as JSON reads it back.'''
-    return [st.st_mtime_ns, st.st_size]
-
-
 def _stored_forms(key):
     '''Every key `upload_file` can store `key` under.'''
     return (key,) if key.endswith('.xz') else (key + '.xz', key)
-
-
-def _dir_keys(local_dir, prefix):
-    for path in local_dir.rglob('*'):
-        if path.is_file():
-            yield path, f'{prefix}/{path.relative_to(local_dir).as_posix()}'
 
 
 def r2_config():

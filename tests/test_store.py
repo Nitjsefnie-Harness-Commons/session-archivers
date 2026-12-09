@@ -39,8 +39,7 @@ _BUCKET = "test-bucket"
 
 
 def _store(client=None, dry_run=False, log=None):
-    """A Store over the stub, logging into a list unless told otherwise. A
-    loop that logs without end fails at its 100th line instead of hanging."""
+    """A Store over the stub, logging to a list; a 100th line fails, never hangs."""
     client = client or _util.FakeS3(_BUCKET)
     said = [] if log is None else log
 
@@ -319,15 +318,17 @@ def test_a_run_lists_one_page_and_the_whole_bucket_only_for_the_delete_gate(tmp)
     past them lists the rest first, so it never adds a page to the base's."""
     dest, client, _ = _store(_util.FakeS3(_BUCKET, page_size=3))
     src = _write(Path(tmp) / "w.jsonl", "{}\n", days_old=1)
-    client.objects, dest.manifest = {f"k{i:03d}": b"x" * (i + 1) for i in range(9)}, {"w.jsonl.xz": _sig(src)}
+    client.objects, dest.manifest = {f"k{i:03d}": b"x" * (i + 1) for i in range(9)}, {"w.jsonl.xz": _sig(src), "k001.jsonl.xz": _sig(src)}
     assert dest.inventory() == {"k000": 1, "k001": 2, "k002": 3}
-    assert not dest.upload_file(src, "w.jsonl"), "skipped on its signature alone"
+    assert not dest.upload_file(src, "w.jsonl") and dest.needs("k001.jsonl", _sig(src)), "skipped on its signature alone past page 1, never inside it"
     assert not dest.upload_bytes(b"xx", "k001") and dest.upload_bytes(b"q", "k0010") and not dest.upload_bytes(b"x" * 8, "k007")
     assert (client.heads, client.puts, client.pages) == (["k007"], ["k0010"], 1), "k0010 sorts inside page 1: absent, no HEAD"
-    assert dest.upload_bytes(b"y", "k009") and (client.heads, client.pages) == (["k007", "k009"], 3), "the base's 3 pages"
-    assert not dest.holds(src, "w.jsonl") and dest.manifest == {}, "signed, yet not in the whole list"
+    with mock.patch.object(client, "head_object", side_effect=RuntimeError("HEAD refused")):
+        assert not dest.upload_bytes(b"x" * 9, "k008") and (client.puts, client.pages) == (["k0010"], 3), "a failed HEAD: the base's 3 pages hold k008, so no PUT"
+    assert dest.upload_bytes(b"y", "k009") and (client.heads, client.pages) == (["k007"], 3), "listed whole: no HEAD, no page more"
+    assert not dest.holds(src, "w.jsonl") and "w.jsonl.xz" not in dest.manifest, "signed, yet not in the whole list"
     assert dest.whole_inventory() == {**{f"k{i:03d}": i + 1 for i in range(9)}, "k0010": 1, "k009": 1}
-    assert dest.upload_bytes(b"z", "k999") and client.heads == ["k007", "k009"], "listed whole, so no HEAD"
+    assert dest.upload_bytes(b"z", "k999") and client.heads == ["k007"], "listed whole, so no HEAD"
     dest.manifest = {"w.jsonl.xz": _sig(src)}
     assert dest.upload_file(src, "w.jsonl") and dest.holds(src, "w.jsonl") and client.pages == 3, "listed whole, a signature alone skips nothing"
 
@@ -347,13 +348,15 @@ def test_holds_recognises_every_storage_form_of_the_current_bytes(tmp):
         def read(self, size=-1):
             assert 0 <= size <= _UPLOADS.CHUNK, f"read({size}) of an uploaded file: past CHUNK, or all of it"
             return super().read(size)
+        last = None
     for src, key in ((text, "a/text.jsonl"), (plain, "a/plain.bin"), (packed, "a/old.jsonl.xz")):
         assert not dest.holds(src, key), key
         with (mock.patch.object(Path, "read_bytes", side_effect=AssertionError("an upload read its file through read_bytes")),
-              mock.patch.object(_UPLOADS, "open", lambda path, _mode: _Sip(path), create=True)):
+              mock.patch.object(_UPLOADS, "open", lambda path, _mode: setattr(_Sip, "last", _Sip(path)) or _Sip.last, create=True),
+              mock.patch.object(client, "put_object", wraps=client.put_object, side_effect=lambda **put: mock.DEFAULT if put["Body"] is _Sip.last or _Sip.last.closed else None)):
             assert dest.upload_file(src, key)
         assert dest.holds(src, key), key
-    assert sorted(client.objects) == ["a/old.jsonl.xz", "a/plain.bin", "a/text.jsonl.xz"]
+    assert sorted(client.objects) == ["a/old.jsonl.xz", "a/plain.bin", "a/text.jsonl.xz"], "the stub drops an xz put made while its source was open"
     client.fail_puts.add("a/failed.bin")
     failed = _write(Path(tmp) / "failed.bin", b"NEW!")
     try:

@@ -298,8 +298,8 @@ until someone deletes it or the archiver replaces it with a newer upload of
 a file of the same name. A Kimi CLI prompt history upload replaces only what
 its file starts with or what the archiver has just kept under
 `user-history/<md5>/` (see above), so a run takes no uploaded prompt out of
-the bucket while nothing rewrites the file during the run and no other
-machine uploads the same name at the same moment, and a kept object stays
+the bucket while nothing but Kimi CLI's appends changes the file and no
+other machine uploads the same name during the run, and a kept object stays
 until someone deletes it.
 
 To expire objects, set a rule on the bucket, such as an

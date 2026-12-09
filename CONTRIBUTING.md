@@ -58,14 +58,18 @@ python -m build --wheel
 
 # tests, perf job: needs valgrind on PATH (CI installs it with apt) and the
 # Python .github/perf-budget.json names, or check fails; a pull request is
-# judged from its merge base. Only the CI runner's counts are budgets.
+# judged from its merge base, whose budget document is passed only when it
+# exists. Only the CI runner's counts are budgets.
 pip install .
 python .github/scripts/perf_gate.py measure --out perf-counts.json
 base="$(git merge-base origin/main HEAD)"
-git show "$base:.github/perf-budget.json" > base-perf-budget.json
+args=(--range "$base..HEAD")
+if git cat-file -e "$base:.github/perf-budget.json" 2>/dev/null; then
+  git show "$base:.github/perf-budget.json" > base-perf-budget.json
+  args+=(--base-budget base-perf-budget.json)
+fi
 python .github/scripts/perf_gate.py check --counts perf-counts.json \
-  --budget .github/perf-budget.json --range "$base..HEAD" \
-  --base-budget base-perf-budget.json
+  --budget .github/perf-budget.json "${args[@]}"
 
 # audit, through Nitjsefnie-Actions/dependency-audit: the package, then every
 # root requirements manifest
@@ -166,16 +170,17 @@ python3 .github/scripts/aggregate_gate.py --self-test
   `workloads.<name>`, `tolerance` or `python`; `<from>` is `none` for an added
   workload; a failing check prints the line each raise needs), and the range
   also holds a commit whose subject type is `feat` (`feat:` or
-  `feat(<scope>):`, either with `!`). A raise with no line, a line the diff
-  does not carry exactly (another value, a second copy, a key that did not
-  rise), a line starting `Budget-Raise:` in any other form, or such a line on a
-  commit that touches any other file fails the job. `schema_version` and
+  `feat(<scope>):`, each with an optional `!`). A raise with no line, a line
+  the diff does not carry exactly (another value, a second copy, a key that did
+  not rise), a line starting `Budget-Raise:` in any other form, or such a line
+  on a commit that touches any other file fails the job. `schema_version` and
   `counter` never change. Removing a workload's budget needs no line, and the
   job then fails while that workload is still measured. A pull request is
   judged from its merge base to its own head, with the budget read at both,
-  so a raise `main` took after the branch point is not charged to it, and a
-  push from the previous tip of `main`; a push that creates `main`, a
-  dispatched run and a base with no budget document skip the raise check.
+  so a raise `main` took after the branch point is not charged to it. A push is
+  judged from the previous tip of `main` to the pushed commit. A push that
+  creates `main`, a dispatched run and a base with no budget document skip the
+  raise check.
   The check's step summary prints the budget re-recorded from the run's
   counts, the values a deliberate raise takes.
 - `ratchet push` runs when a `ci gate` run on a push to `main` succeeds and

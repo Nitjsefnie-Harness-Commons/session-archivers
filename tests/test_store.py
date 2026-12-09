@@ -38,10 +38,15 @@ _BUCKET = "test-bucket"
 
 
 def _store(client=None, dry_run=False, log=None):
-    """A Store over the stub, logging into a list unless told otherwise."""
+    """A Store over the stub, logging into a list unless told otherwise. A
+    loop that logs without end fails at its 100th line instead of hanging."""
     client = client or _util.FakeS3(_BUCKET)
     said = [] if log is None else log
-    return _STORE.Store(client, _BUCKET, said.append, dry_run), client, said
+
+    def _log(line):
+        assert len(said) < 99, f"logged without end: {line}"
+        said.append(line)
+    return _STORE.Store(client, _BUCKET, _log, dry_run), client, said
 
 
 _write = _util.write
@@ -488,15 +493,18 @@ def test_flipping_form_deletes_the_twin_and_its_signature_or_logs_why_not(tmp):
     leaves a duplicate; losing the upload loses data, so the upload counts.
     A twin that outlives its delete loses its signature: its bytes are old."""
     plain, packed = _incompressible(4096), b"\0" * 8192
-    for first, then, twin, kept, refused in (
-            (plain, packed, "k/blob.bin", "k/blob.bin.xz", False),
-            (packed, plain, "k/blob.bin.xz", "k/blob.bin", False),
-            (plain, packed, "k/blob.bin", "k/blob.bin.xz", True)):
+    for first, then, twin, kept, refused, page_1 in (
+            (plain, packed, "k/blob.bin", "k/blob.bin.xz", False, "ab"),
+            (packed, plain, "k/blob.bin.xz", "k/blob.bin", False, "ab"),
+            (plain, packed, "k/blob.bin", "k/blob.bin.xz", True, "ab"),
+            (packed, plain, "k/blob.bin.xz", "k/blob.bin", False, ("a", "k/blob.bin"))):
         dest, client, said = _store()
         src = _write(Path(tmp) / "blob.bin", first)
         dest.upload_file(src, "k/blob.bin")
         assert twin in dest.manifest and dest.remote[twin] == len(client.objects[twin])
-        client.objects.update(a=b"", b=b"")  # the next run's first page ends before the twin
+        # The next run's first page ends before the twin; in the last row at
+        # the key put, so only the twin's check lists page 2.
+        client.objects.update(dict.fromkeys(page_1, b""))
         dest.inventory()
         if refused:
             client.fail_deletes.add(twin)

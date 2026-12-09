@@ -214,10 +214,10 @@ class Store:
     for the whole run.
 
     A list page is a Class A request: a run lists one, and the rest only for a
-    delete gate, a stale twin or a write past the last key listed. Till then an
-    upload trusts its signature and one key is a Class B HEAD; the lock keeps
-    what a run listed true. R2 answers a missing key with a generic error, not
-    S3's NoSuchKey, so a failed HEAD reads as absent and is not logged.
+    delete gate, a stale twin or a write past the last key listed. Till then a
+    signature alone counts only past it, where one key is a Class B HEAD; the
+    lock keeps what a run listed true. R2 answers a missing key with a generic
+    error, not NoSuchKey, so a failed HEAD reads as absent, unlogged.
     '''
 
     def __init__(self, client, bucket, log, dry_run=False):

@@ -1578,8 +1578,8 @@ def test_kimi_user_history_uploads_nothing_unread_over_a_key_after_a_held_check(
 
 
 def test_kimi_user_history_uploads_nothing_over_what_another_machine_stored_after_its_read(tmp):
-    """Another machine's whole run lands between a run's read of the key and its put: the bucket refuses that put,
-    one failure with the file kept, and the next run keeps theirs first. Only those puts carry a condition."""
+    """Another machine's whole run lands between a run's read of the key and its put, which fails, the file kept;
+    the next run keeps theirs first. Only history puts carry a condition."""
     entry, theirs = _write(Path(tmp) / "a" / "h.jsonl", _OLD, days_old=10), _write(Path(tmp) / "b" / "h.jsonl", b"theirs")
 
     class _Raced(_STORE.Store):  # pylint: disable=too-few-public-methods

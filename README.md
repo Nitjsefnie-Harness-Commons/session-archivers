@@ -296,11 +296,14 @@ modification time and size.
 The archivers set no expiry: a stored file's object stays in its bucket
 until someone deletes it or the archiver replaces it with a newer upload of
 a file of the same name. A Kimi CLI prompt history upload replaces only what
-its file starts with or what the archiver has just kept under
-`user-history/<md5>/` (see above), so a run takes no uploaded prompt out of
-the bucket while nothing but Kimi CLI's appends changes the file and no
-other machine uploads the same name during the run, and a kept object stays
-until someone deletes it.
+its file starts with or what the archiver has kept under
+`user-history/<md5>/` (see above), and only while the key still holds what
+the archiver read before keeping, nothing for a new key: when it has changed
+since, as when another machine stores its own there, the bucket refuses the
+upload, the run counts a failure and leaves the file on disk, and the next
+run reads the key again first. So a run takes no uploaded prompt out of the
+bucket while nothing but Kimi CLI's appends changes the file, and a kept
+object stays until someone deletes it.
 
 To expire objects, set a rule on the bucket, such as an
 [R2 object lifecycle rule](https://developers.cloudflare.com/r2/buckets/object-lifecycles/),

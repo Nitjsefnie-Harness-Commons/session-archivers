@@ -7,7 +7,8 @@
 disable=
 # Line length is pycodestyle's, held to setup.cfg's max-line-length.
     line-too-long,
-# Tests are named for what they check; a docstring says what a name cannot.
+# A function needs a docstring only for what its name cannot say; a test is
+# named for what it checks.
     missing-function-docstring,
 # Tests and their helpers take `tmp` whether or not they read it, and a pytest
 # hook keeps pytest's argument name.
@@ -31,6 +32,7 @@ disable=
 # pylint names for nesting, a module's at its top), so a new one over a limit
 # fails: each is one walk, main(), suite or test read top to bottom, which
 # splitting to satisfy a counter would scatter.
+
 max-attributes=30
 max-args=10
 max-positional-arguments=10

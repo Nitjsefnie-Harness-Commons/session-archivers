@@ -64,14 +64,8 @@ class RoutingS3:  # pylint: disable=too-few-public-methods
             raise AssertionError(f"no stub owns bucket {bucket!r}")
         return fake
 
-    def get_object(self, **kwargs):
-        return self._pick(kwargs["Bucket"]).get_object(**kwargs)
-
-    def put_object(self, **kwargs):
-        return self._pick(kwargs["Bucket"]).put_object(**kwargs)
-
-    def delete_object(self, **kwargs):
-        self._pick(kwargs["Bucket"]).delete_object(**kwargs)
+    def __getattr__(self, name):  # every other operation names its bucket
+        return lambda **kwargs: getattr(self._pick(kwargs["Bucket"]), name)(**kwargs)
 
     def get_paginator(self, name):
         outer, real = self, name
@@ -472,18 +466,23 @@ def _claude_main(tmp, args, client, **attrs):
 
 def test_claude_main_archives_uploads_and_saves_only_the_manifests_it_changed(tmp):
     """Each archiver has its own R2_BUCKET_*; the stub refuses any other. A
-    PUT is billed, so a bucket's manifest is written only by a run that
-    changed it: the upload's bucket's, then none by the idle second run."""
+    PUT and a list page are billed: a bucket's manifest is written only by a
+    run that changed it, and only the upload's twin check lists past a first
+    page, so the idle second run lists one a bucket at any bucket size."""
     body, key = _session_body(_claude_entries()), _STORE.manifest_key()
-    _write(Path(tmp) / "projects" / "p" / "s1.jsonl", body)
-    fakes = [_util.FakeS3(bucket) for bucket in ("claude-only", "zai-only", _LOCAL_BUCKET, _OPENROUTER_BUCKET)]
-    for run, known, uploaded in ((1, 4, 1), (2, 3, 0)):
-        code, out = _claude_main(tmp, ["--days", "3"], fakes[0], zai_client=fakes[1], local_client=fakes[2],
-                                 openrouter_client=fakes[3], BUCKET="claude-only", LOG_FILE=Path(tmp) / f"{run}.log")
-        assert (code, [fake.puts for fake in fakes]) == (0, [["p/s1/s1.jsonl.xz", key], [], [], []]), run
-        assert out.count(f"manifest {key}: 0 known stored objects") == known, "one per bucket"
-        assert f"done — uploaded={uploaded} deleted=0 failures=0 skipped_unknown=0" in out
-    assert json.loads(fakes[0].objects[key])["p/s1/s1.jsonl.xz"][1] == len(body)
+    for n in (11, 250):
+        home = _write(Path(tmp) / str(n) / "projects" / "p" / "s1.jsonl", body).parents[2]
+        fakes = [_util.FakeS3(bucket, page_size=10) for bucket in ("claude-only", "zai-only", _LOCAL_BUCKET, _OPENROUTER_BUCKET)]
+        for fake in fakes:
+            fake.objects = {f"seed/{i:03d}": b"" for i in range(n)}
+        for run, known, uploaded, pages in ((1, 4, 1, [-(-n // 10), 1, 1, 1]), (2, 3, 0, [-(-n // 10) + 1, 2, 2, 2])):
+            code, out = _claude_main(home, ["--days", "3"], fakes[0], zai_client=fakes[1], local_client=fakes[2],
+                                     openrouter_client=fakes[3], BUCKET="claude-only", LOG_FILE=home / f"{run}.log")
+            assert (code, [fake.puts for fake in fakes]) == (0, [["p/s1/s1.jsonl.xz", key], [], [], []]), run
+            assert [fake.pages for fake in fakes] == pages, (n, run, "pages listed so far")
+            assert out.count(f"manifest {key}: 0 known stored objects") == known, "one per bucket"
+            assert f"done — uploaded={uploaded} deleted=0 failures=0 skipped_unknown=0" in out
+        assert json.loads(fakes[0].objects[key])["p/s1/s1.jsonl.xz"][1] == len(body)
 
 
 def test_claude_main_fails_the_run_on_a_failed_upload_not_a_manifest_save(tmp):
@@ -1568,18 +1567,19 @@ def test_kimi_walks_on_a_machine_without_their_dirs(tmp):
         assert _KIMI.archive_user_history(dest, 0) == (0, 0, 0)
 
 
-def test_kimi_archives_user_history_and_deletes_the_stale_files(tmp):
+def test_kimi_deletes_stale_user_history_stored_past_the_first_page(tmp):
+    """Both stored earlier: the gate lists past every sessions/ key to see the stale one."""
     hist = Path(tmp) / "user-history"
     fresh = _write(hist / "hash-fresh.jsonl", '{"q": 1}\n')
     stale = _write(hist / "hash-stale.jsonl", '{"q": 2}\n', days_old=10)
     _write(hist / "notes.txt", "ignored")
     dest, client, said = _dest()
+    client.objects = {k: b"" for k in ("sessions/a", "sessions/b", "user-history/hash-fresh.jsonl.xz", "user-history/hash-stale.jsonl.xz")}
+    dest.inventory()
+    dest.manifest = {f"user-history/{p.name}.xz": [p.stat().st_mtime_ns, p.stat().st_size] for p in (fresh, stale)}
     with sandbox(_KIMI, USER_HISTORY_DIR=hist):
-        assert _KIMI.archive_user_history(dest, _cutoff()) == (2, 1, 0)
-    assert sorted(client.objects) == ["user-history/hash-fresh.jsonl.xz",
-                                      "user-history/hash-stale.jsonl.xz"]
-    assert fresh.exists()
-    assert not stale.exists()
+        assert _KIMI.archive_user_history(dest, _cutoff()) == (0, 1, 0)
+    assert (client.puts, client.pages, fresh.exists(), stale.exists()) == ([], 2, True, False)
     assert not any(_KEPT in line for line in said), said
 
 

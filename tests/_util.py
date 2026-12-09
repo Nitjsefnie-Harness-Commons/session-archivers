@@ -105,38 +105,43 @@ class _Paginator:
     def paginate(self, **kwargs):
         if kwargs.get("Bucket") != self._client.bucket:
             raise AssertionError(f"listed the wrong bucket: {kwargs!r}")
-        keys = sorted(self._client.objects)
-        if not keys:
-            # A real paginator yields one page with no Contents key at all
-            # for an empty bucket, which is the branch inventory() guards.
-            yield {}
-            return
-        for start in range(0, len(keys), self._page_size):
-            chunk = keys[start:start + self._page_size]
-            yield {"Contents": [{"Key": k, "Size": len(self._client.objects[k])}
-                                for k in chunk]}
+        after, truncated = "", True
+        while truncated:
+            # Each page is listed when it is asked for, past the last key
+            # served, as a real ContinuationToken resumes; an empty bucket's
+            # one page has no Contents key, the branch inventory() guards.
+            keys = sorted(k for k in self._client.objects if k > after)
+            chunk, truncated = keys[:self._page_size], len(keys) > self._page_size
+            self._client.pages += 1
+            if self._client.pages == self._client.fail_page:
+                raise RuntimeError(f"list refused: page {self._client.pages}")
+            page = {"IsTruncated": truncated}
+            if chunk:
+                page["Contents"] = [{"Key": k, "Size": len(self._client.objects[k])} for k in chunk]
+                after = chunk[-1]
+            yield page
 
 
 class FakeS3:
     """In-memory stand-in for the boto3 S3 client `store.client()` builds.
 
-    Deliberately only the four operations the archivers call. A stub that
+    Deliberately only the five operations the archivers call. A stub that
     accepted anything would let a call to a method R2 does not have pass in
     the suite and fail in production. It also asserts on the bucket it is
     handed, so a test that expected one archiver's bucket and got another's
     fails here rather than passing quietly.
 
-    `fail_puts` / `fail_deletes` hold keys whose operation raises, so the
-    error branches -- which log and count a failure -- are reachable.
+    `fail_puts` / `fail_deletes` hold keys whose operation raises, and
+    `fail_page` the number of the list page that does, so the error branches
+    -- which log and count a failure -- are reachable. `pages` counts the
+    list pages served, `heads` the keys a HEAD asked for.
     """
 
     def __init__(self, bucket="test-bucket", page_size=2):
         self.bucket = bucket
         self.objects = {}
-        self.puts = []
-        self.deletes = []
-        self.fail_puts = set()
-        self.fail_deletes = set()
+        self.puts, self.deletes, self.heads, self.pages = [], [], [], 0
+        self.fail_puts, self.fail_deletes, self.fail_page = set(), set(), 0
         self._page_size = page_size
 
     def _check_bucket(self, bucket):
@@ -150,6 +155,11 @@ class FakeS3:
             # code only ever catches Exception, so the type is free.
             raise KeyError(Key)
         return {"Body": _Body(self.objects[Key])}
+
+    def head_object(self, Bucket, Key):
+        self._check_bucket(Bucket)
+        self.heads.append(Key)
+        return {"ContentLength": len(self.get_object(Bucket=Bucket, Key=Key)["Body"].read())}
 
     def put_object(self, Bucket, Key, Body):
         self._check_bucket(Bucket)

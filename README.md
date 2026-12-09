@@ -66,7 +66,12 @@ independent of it. A stale session or uploaded file is removed only once
 the bucket verifiably holds every file in it, in every bucket the session
 was filed under; one that does not stays, and the run logs why:
 `kept, not verified in the bucket`, a failed upload, or a bucket it could
-not list. The Claude archiver counts each bucket it cannot list as one
+not list. A run lists the first page of each bucket, and the rest only when
+the delete gate checks a stale file or an upload checks for the other storage
+form of what it stored, so a run with nothing to do makes one list request a
+bucket however many objects it holds; until then a file counts as uploaded
+when its manifest entry matches it. A stale file whose object that whole
+listing lacks is kept, and the next run uploads it again. The Claude archiver counts each bucket it cannot list as one
 failure and names those buckets at the end of its closing line
 (`done — … failures=2 skipped_unknown=0 unreachable=zai,local`); a run whose
 closing line counts any failure exits 1.
@@ -118,9 +123,12 @@ the rollout alone decides). It refuses to run when `sessions/` is missing or
 cannot be listed, and skips the run when a Codex writer holds the database for
 more than 30 seconds. Neither case changes the exit code.
 
-Each bucket holds one manifest per machine that has stored anything there,
-`manifests/<id>.json`, which records what it stored and is written only by a
-run that changed it; `<id>` is a truncated SHA-256 of the machine's own id.
+Each bucket holds one manifest per machine that has uploaded a file there,
+`manifests/<id>.json`, which records the files it stored. Project markers are
+not recorded, so a machine whose only objects in a bucket are markers has no
+manifest there. A run writes the manifest only when it changed it or when it
+retires the hostname-named one described below. `<id>` is a truncated SHA-256
+of the machine's own id.
 That is `/etc/machine-id` or `/var/lib/dbus/machine-id` where the OS keeps one,
 and otherwise a random id the first real run generates and keeps in
 `~/.session-archivers/machine-id` (a dry run writes none). Deleting or emptying

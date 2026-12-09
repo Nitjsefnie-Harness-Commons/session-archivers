@@ -480,7 +480,7 @@ def main():
         dest = store.Store(store.client(), BUCKET, log, args.dry_run)
         dest.inventory()
         dest.load_manifest()
-        log(f'remote inventory: {len(dest.remote):,} objects in bucket {BUCKET!r}')
+        log(f'first inventory page: {len(dest.remote):,} objects in bucket {BUCKET!r}')
 
         uploaded, deleted, failed, skipped = archive_rollouts(dest, cutoff)
         try:

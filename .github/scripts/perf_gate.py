@@ -296,7 +296,7 @@ out, name, repeat = args[2].split('=', 1)[1], args[-3], int(args[-1])
 seen = {key: os.environ.get(key) for key in ('HOME', 'TMPDIR', 'PYTHONHASHSEED', 'PYTHONDONTWRITEBYTECODE', 'LC_ALL', 'PERF_GATE_LEAK')}
 with open(os.path.join(os.environ['HOME'], f'{name}.{repeat}.json'), 'w', encoding='utf-8') as fh:
     json.dump({'env': seen, 'args': args}, fh)
-summary = {'cheap': 1000 + 7 * repeat, 'free': 500, 'crash': 9, 'stale': 100}.get(name)
+summary = {'cheap': 1000 + 7 * repeat, 'free': 500, 'crash': 9 + repeat, 'stale': 100}.get(name)
 if name == 'blank' or (name == 'stale' and repeat):
     sys.exit(0)
 with open(out, 'w', encoding='utf-8') as fh:
@@ -368,8 +368,12 @@ def _self_test_raises():
                   [feat, commit('chore: raise\n\n' + lines.replace('101', '102'))], [feat, raise_, commit(f'chore: again\n\n{lines.splitlines()[0]}\n')],
                   [feat, commit(f'chore: raise\n\n{lines}\nBudget-Raise: {BUDGET_FILE} workloads.b 100 -> 99\n')],
                   [feat, commit(f'chore: raise\n\n{lines}\nBudget-Raise: .github/ci-thresholds.json floor 1 -> 2\n')],
-                  [feat, commit('chore: raise\n\n' + '\n'.join(lines.splitlines()[1:]))], [feat]):
+                  [feat, commit('chore: raise\n\n' + '\n'.join(lines.splitlines()[1:]))], [feat], [commit('fix: x\n\nfeat: y\n', ['x']), raise_],
+                  [feat, commit('chore: raise\n\n' + lines.replace(BUDGET_FILE, '.github/other.json', 1))]):
         assert verdict(wrong) == 1, wrong
+    with contextlib.suppress(ValueError):
+        _quiet(check, measured, head, _doc(counter='Ir'), [feat, raise_])
+        raise AssertionError('a malformed base budget was read')
     removed = _doc(workloads={'a': 100})
     assert _quiet(check, _counts({'a': 100}), removed, base, [commit('chore: drop gone\n')])[0] == 0
 

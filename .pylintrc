@@ -13,7 +13,9 @@ disable=
 # Tests and their helpers take `tmp` whether or not they read it, and a pytest
 # hook keeps pytest's argument name.
     unused-argument,
-# msvcrt exists only on Windows, where runtime.py imports it; lint runs on Linux.
+# msvcrt exists only on Windows, where runtime.py imports it, and lint runs on
+# Linux; the lint job installs no pytest, which tests/_util.py and
+# tests/conftest.py import.
     import-error,
 # FakeS3 keeps boto3's keyword names (Bucket=, Key=, Body=); pylint reads
 # settings.py's reassigned _cache as a constant and store.py's per-platform

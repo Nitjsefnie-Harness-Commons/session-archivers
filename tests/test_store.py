@@ -314,7 +314,7 @@ def test_an_absent_corrupt_or_wrong_shape_manifest_reads_as_empty(tmp):
 
 def test_a_run_lists_one_page_and_the_whole_bucket_only_for_the_delete_gate(tmp):
     """A list page (1000 keys on R2) is billed: till the gate lists them all a
-    signature alone skips an upload only past the keys listed, where a key is
+    signature alone skips an upload only past those listed, where a size is
     a HEAD; a write past them lists the rest first, adding no page to the base's."""
     dest, client, _ = _store(_util.FakeS3(_BUCKET, page_size=3))
     src = _write(Path(tmp) / "w.jsonl", "{}\n", days_old=1)

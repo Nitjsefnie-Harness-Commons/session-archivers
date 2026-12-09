@@ -213,9 +213,9 @@ class Store:
     through every call. `dry_run` is in here for the same reason: it is fixed
     for the whole run.
 
-    A list page is a Class A request: a run lists one, and the rest only for a
+    A list page is a Class A request: a run lists one, the rest only for a
     delete gate, a stale twin or a write past the last key listed. Till then a
-    signature alone counts only past it, where one key is a Class B HEAD; the
+    signature alone counts only past it, where `_size` is a Class B HEAD; the
     lock keeps what a run listed true. R2 answers a missing key with a generic
     error, not NoSuchKey, so a failed HEAD reads as absent, unlogged.
     '''

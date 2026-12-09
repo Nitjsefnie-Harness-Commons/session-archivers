@@ -410,7 +410,7 @@ def test_text_is_stored_xz_signed_skipped_unchanged_and_redone_changed(tmp):
     dest, client, _ = _store()
     src = _write(Path(tmp) / "wire.jsonl", '{"a": 1}\n' * 200)
     assert dest.upload_file(src, "k/wire.jsonl")
-    assert lzma.decompress(client.objects["k/wire.jsonl.xz"]) == src.read_bytes()
+    assert (lzma.decompress(client.objects["k/wire.jsonl.xz"]), client.objects["k/wire.jsonl.xz"][14:17]) == (src.read_bytes(), b"\x21\x01\x16"), "the block header must name LZMA2 with an 8 MiB dictionary, preset 6's"
     assert "k/wire.jsonl" not in client.objects and client.deletes == []
     assert dest.manifest["k/wire.jsonl.xz"] == _sig(src)
     assert dest.remote["k/wire.jsonl.xz"] == len(client.objects["k/wire.jsonl.xz"])

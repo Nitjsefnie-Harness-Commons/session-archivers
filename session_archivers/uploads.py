@@ -3,9 +3,10 @@ signature its manifest records for the file."""
 
 MANIFEST_PREFIX = 'manifests'
 
-XZ_PRESET = 9
-"""Favours ratio over speed. The per-run volume is recently-active sessions
-only, so the CPU cost is bounded."""
+XZ_PRESET = 6
+"""Bounded memory over the last ~1% of ratio. Presets 6-9 differ only in
+dictionary: 6 holds the encoder near 94 MiB at any input size; a file up to
+8 MiB compresses the same as at 9, larger ones about 0.3-1.3% bigger."""
 
 TEXT_SUFFIXES = ('.jsonl', '.txt', '.json', '.js')
 """Always stored compressed, even when tiny — uniformity is worth more to a

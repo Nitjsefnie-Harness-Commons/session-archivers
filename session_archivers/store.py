@@ -294,9 +294,10 @@ class Store:
         return self.manifest
 
     def save_manifest(self):
-        '''Write this machine's manifest if the run changed it (a dry run: if
-        it planned an upload) or the bucket holds the legacy-named one, then
-        delete that: after the write, so a failed write loses no entries.'''
+        '''Write this machine's manifest if the run changed it, a dry run
+        also if it planned an upload, or the bucket holds the legacy-named
+        one, then delete that: after the write, so a failed write loses no
+        entries. A dry run only logs the write.'''
         key = manifest_key(self.dry_run)
         legacy = _legacy_manifest_key(key)
         retire = legacy is not None and self._size(legacy) is not None
@@ -347,7 +348,7 @@ class Store:
     def _held(self, key, sig):
         '''A form carries `sig` and is listed or may be on an unlisted page.'''
         return any(self.manifest.get(form) == sig
-                   and (form in self.remote or self._truncated)
+                   and (form in self.remote or (self._truncated and form > self._last))
                    for form in _stored_forms(key))
 
     # --- uploads -------------------------------------------------------------
@@ -387,6 +388,10 @@ class Store:
         if self.dry_run:
             self.log(f'  DRY upload {key} ({len(body):,} B)')
             return True
+        if self._truncated and key > self._last:
+            self.whole_inventory()  # the listing the put pays for anyway
+            if self.remote.get(key) == len(body):
+                return False
         self._put(key, body)
         return True
 

@@ -72,7 +72,9 @@ the delete gate checks a stale file, an upload checks for the other storage
 form of what it stored, or a write's key sorts past the keys listed so far, so
 a run with nothing to do makes one list request a bucket however many objects
 it holds, and no run makes more than one listing of the whole bucket; until
-then a file counts as uploaded when its manifest entry matches it. A stale
+then a file whose object would sort past the keys listed so far counts as
+uploaded when its manifest entry matches it, and one whose object would sort
+among them but is not listed is uploaded again. A stale
 file whose object that whole listing lacks is kept, and the next run uploads
 it again. The Claude archiver counts each bucket it cannot list as one
 failure and names those buckets at the end of its closing line

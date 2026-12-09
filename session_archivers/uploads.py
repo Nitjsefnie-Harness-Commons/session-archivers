@@ -56,12 +56,13 @@ def _store_in(stores, outcome, local_path, key, st, sig, opener):
         with open_binary(local_path) as body:
             _put_in_each(stores, outcome, key, body, st.st_size, sig)
         return
-    with opener(local_path) as src, tempfile.SpooledTemporaryFile(SPOOL) as comp:
-        size = compress(src, comp)
-        if is_text(key) or comp.tell() < size:
-            _put_in_each(stores, outcome, key + '.xz', comp, comp.tell(), sig, key)
-        else:
-            _put_in_each(stores, outcome, key, src, size, sig, key + '.xz')
+    with tempfile.SpooledTemporaryFile(SPOOL) as comp:
+        with opener(local_path) as src:
+            size = compress(src, comp)
+            if not is_text(key) and comp.tell() >= size:
+                _put_in_each(stores, outcome, key, src, size, sig, key + '.xz')
+                return
+        _put_in_each(stores, outcome, key + '.xz', comp, comp.tell(), sig, key)
 
 
 def upload_file_to(stores, local_path, key, opener=open_binary):

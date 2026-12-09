@@ -6,7 +6,7 @@ against `runtime`, not through whichever archiver happened to import it.
 
 Nothing here touches the network or the machine's own ~/.claude, ~/.kimi or
 ~/.codex tree: every path handed to the code under test is inside the temp
-directory the runner supplies.
+directory `tmp` supplies.
 """
 import os
 import time
@@ -243,7 +243,3 @@ def test_reconfigure_streams_tolerates_a_stream_without_it(tmp):
         _RUNTIME.reconfigure_streams()  # must not raise
     finally:
         sys.stdout = saved
-
-
-if __name__ == "__main__":
-    raise SystemExit(_util.runner(_util.collect(dict(globals()))))

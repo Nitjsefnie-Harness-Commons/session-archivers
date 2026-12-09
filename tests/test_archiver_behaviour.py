@@ -467,7 +467,3 @@ def test_transcript_in_is_none_without_a_jsonl(tmp):
 def _write_jsonl(path, *entries):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(_jsonl_bytes(*entries))
-
-
-if __name__ == "__main__":
-    raise SystemExit(_util.runner(_util.collect(dict(globals()))))

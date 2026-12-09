@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """What the wheel promises: three archivers, no credentials, no bundle needed.
 
 These ran in the agent-harness-bundle on whichever machine last exercised them
@@ -7,7 +6,6 @@ the operating systems the archivers actually run on.
 """
 import ast
 import re
-import sys
 from pathlib import Path
 
 import _util
@@ -26,14 +24,14 @@ CREDENTIAL_PATTERNS = (
 )
 
 
-def test_no_archiver_carries_a_credential(_tmp):
+def test_no_archiver_carries_a_credential():
     for name in ARCHIVERS + ("settings",):
         source = (PACKAGE / f"{name}.py").read_text(encoding="utf-8")
         for pattern, what in CREDENTIAL_PATTERNS[:3]:
             assert not re.search(pattern, source, re.M), f"{name}.py hardcodes the R2 {what}"
 
 
-def test_no_long_hex_literal_slipped_in(_tmp):
+def test_no_long_hex_literal_slipped_in():
     """The catch-all the named patterns would miss under a different variable."""
     offenders = []
     for path in sorted(PACKAGE.glob("*.py")):
@@ -52,14 +50,14 @@ def _import(name):
     return _util.load_package_module(name)
 
 
-def test_every_archiver_exposes_main(_tmp):
+def test_every_archiver_exposes_main():
     for name in ARCHIVERS:
         module = _import(name)
         assert callable(getattr(module, "main", None)), \
             f"{name}.py has no main() for its console script"
 
 
-def test_importing_never_demands_credentials(_tmp):
+def test_importing_never_demands_credentials():
     """Import must not touch R2 — tests and `--help` import this module.
 
     Resolving credentials at import time would make the module unimportable on
@@ -69,7 +67,7 @@ def test_importing_never_demands_credentials(_tmp):
         _import(name)
 
 
-def test_the_settings_seam_is_package_relative(_tmp):
+def test_the_settings_seam_is_package_relative():
     """The bundle bootstrapped `_settings` off a sys.path insert.
 
     That seam is what tied these to an installed agent-harness-bundle. The
@@ -83,7 +81,7 @@ def test_the_settings_seam_is_package_relative(_tmp):
             f"{name}.py still bootstraps the bundle's scripts directory"
 
 
-def test_each_archiver_targets_its_own_bucket_and_home(_tmp):
+def test_each_archiver_targets_its_own_bucket_and_home():
     """Three harnesses, three destinations — a shared default would collide."""
     expected = {
         "claude": ("R2_BUCKET_CLAUDE", ".claude"),
@@ -96,7 +94,7 @@ def test_each_archiver_targets_its_own_bucket_and_home(_tmp):
         assert home in source, f"{name}.py does not reference {home}"
 
 
-def test_the_version_is_a_single_source_of_truth(_tmp):
+def test_the_version_is_a_single_source_of_truth():
     """pyproject reads __version__; a second literal could disagree with it."""
     text = (PACKAGE / "__init__.py").read_text(encoding="utf-8")
     version = next(
@@ -121,11 +119,3 @@ def test_the_version_is_a_single_source_of_truth(_tmp):
     assert 'version = { attr = "session_archivers.__version__" }' in pyproject
     assert f'"{version}"' not in pyproject, (
         "the version is repeated in pyproject and can drift from the package")
-
-
-def main():
-    return _util.runner(_util.collect(globals()), "archivercontract_")
-
-
-if __name__ == "__main__":
-    sys.exit(main())

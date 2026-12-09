@@ -75,7 +75,7 @@ def test_is_text_accepts_the_suffixes_the_archivers_upload_and_no_other(tmp):
 
 
 # --- machine identity ----------------------------------------------------------
-# `_util.runner` hands every test a machine with no OS id and its own id file.
+# `conftest.py` hands every test a machine with no OS id and its own id file.
 
 def _named(text):
     return f"manifests/{hashlib.sha256(text.encode('utf-8')).hexdigest()[:16]}.json"
@@ -522,7 +522,3 @@ def test_flipping_form_deletes_the_twin_and_its_signature_or_logs_why_not(tmp):
         assert dest.manifest == {kept: _sig(src)}
         assert [line for line in said if "delete failed" in line] == (
             [f"  stale-twin delete failed: {twin}: delete refused: {twin}"] if refused else [])
-
-
-if __name__ == "__main__":
-    raise SystemExit(_util.runner(_util.collect(dict(globals()))))

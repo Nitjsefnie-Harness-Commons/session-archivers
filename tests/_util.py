@@ -1,20 +1,20 @@
 """Shared helpers for the archiver suites.
 
-Not a suite itself -- run_tests.py only loads `test_*.py`.
+Not a suite itself -- pytest only collects `test_*.py`.
 
-Stdlib only and OS-agnostic: these suites run on Linux, macOS and Windows in
-CI, and a POSIX-only assumption here would be a platform failure reported as a
-test failure.
+Stdlib and pytest only, and OS-agnostic: these suites run on Linux, macOS and
+Windows in CI, and a POSIX-only assumption here would be a platform failure
+reported as a test failure.
 """
 import glob
 import importlib
 import importlib.util
 import os
 import sys
-import tempfile
 import time
-import traceback
 from pathlib import Path
+
+import pytest
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = str(_PROJECT_ROOT / "session_archivers")
@@ -186,65 +186,10 @@ class FakeS3:
         return _Paginator(self, self._page_size)
 
 
-class Skipped(Exception):
-    """Raised by a test that cannot hold on this platform."""
+class Skip(pytest.skip.Exception):
+    """The one skip kind a test may end with; conftest fails every other."""
 
 
 def skip(reason):
-    """End the running test as skipped, with a reason the log will show."""
-    raise Skipped(reason)
-
-
-def _assertion_site(exc):
-    """`file:line: source` of the assert that failed, for bare asserts."""
-    frames = traceback.extract_tb(exc.__traceback__)
-    if not frames:
-        return ""
-    last = frames[-1]
-    return f"{os.path.basename(last.filename)}:{last.lineno}: {last.line}"
-
-
-def runner(tests, tmp_prefix="archivertests_"):
-    """Shared main(): run every callable, print PASS/FAIL, return exit code.
-
-    Each test takes one argument: an isolated temp dir, handed over fully
-    resolved -- macOS resolves /var to /private/var, and a suite comparing a
-    path it was given against a path the code produced would otherwise see two
-    spellings of the same directory and call them different. It is the home
-    of the test's machine id too: no OS id, and the id file `<dir>/machine-id`.
-    """
-    failed = []
-    skipped = []
-    with tempfile.TemporaryDirectory(prefix=tmp_prefix) as tmp:
-        tmp = os.path.realpath(tmp)
-        for t in tests:
-            d = os.path.join(tmp, t.__name__)
-            os.makedirs(d, exist_ok=True)
-            if store := sys.modules.get("session_archivers.store"):
-                store.MACHINE_ID_SOURCES, store.MACHINE_ID_FILE = (), Path(d) / "machine-id"
-            try:
-                t(d)
-                print(f"  PASS  {t.__name__}")
-            except Skipped as e:
-                skipped.append(t.__name__)
-                print(f"  SKIP  {t.__name__}: {e}")
-            except AssertionError as e:
-                failed.append(t.__name__)
-                # A bare `assert x == y` carries no message, which on a
-                # platform you cannot run locally leaves nothing to go on.
-                detail = str(e) or _assertion_site(e)
-                print(f"  FAIL  {t.__name__}: {detail}")
-            except Exception as e:  # noqa: BLE001
-                failed.append(t.__name__)
-                print(f"  ERROR {t.__name__}: {type(e).__name__}: {e}")
-    passed = len(tests) - len(failed) - len(skipped)
-    summary = f"\n{passed}/{len(tests)} passed"
-    if skipped:
-        summary += f", {len(skipped)} skipped"
-    print(summary)
-    return 1 if failed else 0
-
-
-def collect(namespace):
-    return [v for k, v in sorted(namespace.items())
-            if k.startswith("test_") and callable(v)]
+    """End the running test as skipped; `-rs` shows the reason in the summary."""
+    raise Skip(reason)

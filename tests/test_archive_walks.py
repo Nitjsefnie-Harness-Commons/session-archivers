@@ -1036,6 +1036,27 @@ def test_codex_deletes_a_stale_stored_rollout_but_never_an_archived_one(tmp):
         assert [s for s in said if "kept," in s] == [f"  kept, another rollout of its thread is on disk ({paths[1]}): {paths[0]}"], said
 
 
+_FORK = {"session_id": "2-2-2-2-2", "cwd": "/p", "history_mode": "paginated", "forked_from_id": "1-1-1-1-1",
+         "history_base": {"thread_id": "1-1-1-1-1", "end_ordinal_exclusive": 2, "end_byte_offset": 40}}
+
+
+def test_codex_keeps_a_stale_rollout_a_fork_on_disk_reads_as_its_history_base(tmp):
+    """The issue's walk: a fork written today keeps the stale parent it reads as its history base, and so
+    does one first written while the parent uploads, as the listing read after the uploads names it."""
+    issue, late = (Path(tmp) / leg / "sessions" for leg in ("issue", "late"))
+    parents = [_rollout(s, "20", "1-1-1-1-1", {"session_id": "1-1-1-1-1", "cwd": "/p", "history_mode": "paginated"}, 10)
+               for s in (issue, late)]
+    fork, (dest, client, said) = _rollout(issue, "21", "2-2-2-2-2", _FORK), _dest()
+    assert _codex_walk(issue, dest, _cutoff(7)) == (3, 0, 0, 0)
+    dest, client, late_said = _dest()
+    with mock.patch.object(client, "put_object", wraps=client.put_object, side_effect=lambda **put: (
+            "1-1-1-1-1" in put["Key"] and _rollout(late, "21", "2-2-2-2-2", _FORK) and None) or mock.DEFAULT):
+        assert _codex_walk(late, dest, _cutoff(7)) == (2, 0, 0, 0)
+    line = "  kept, a rollout on disk reads it as its history base ({}): {}".format
+    assert [p.exists() for p in parents] == [True, True]
+    assert line(fork, parents[0]) in said and line(late / fork.relative_to(issue), parents[1]) in late_said, said + late_said
+
+
 def _stored(dest, path, key):
     """Seed `dest` as holding `path`'s current bytes compressed at `key`."""
     st = path.stat()
@@ -1061,8 +1082,8 @@ def test_codex_keeps_an_unproven_stale_rollout_and_a_fresh_stored_one(tmp):
 
 def test_codex_main_archives_and_saves_the_manifest(tmp):
     """Saved with nothing uploaded too while its hostname-named one waits to
-    go, never by an idle run; a failed save is logged and the prune runs."""
-    sessions = Path(tmp) / "sessions"
+    go, never by an idle run; a failed save is logged and the prune runs, after the rollout pass."""
+    sessions, db = Path(tmp) / "sessions", _history_db(Path(tmp) / "thread_history_1.sqlite", ["1-2-3-4-5", _thread_id(2)])
     _rollout(sessions, "21", "1-2-3-4-5", {"session_id": "1-2-3-4-5", "cwd": "/proj"})
     client = _util.FakeS3(_BUCKET)
     code, out = _run_main(_CODEX, tmp, ["archive-codex-sessions", "--days", "3"],
@@ -1070,7 +1091,8 @@ def test_codex_main_archives_and_saves_the_manifest(tmp):
     assert code == 0
     assert f"sessions/{_CODEX.project_hash('/proj')}/1-2-3-4-5/wire.jsonl.xz" in client.objects
     assert _STORE.manifest_key() in client.objects
-    assert "uploaded=2 deleted=0 failed=0 skipped=0" in out
+    assert ("uploaded=2 deleted=0 failed=0 skipped=0" in out, "thread history: pruned" in out,
+            _threads_in(db, "thread_items")) == (True, True, ["1-2-3-4-5"]), out
     for legacy, refused, writes in ((True, False, 1), (False, False, 0), (True, True, 0)):
         client.objects.update({_LEGACY: b"{}"} if legacy else {})
         client.fail_puts.update([_STORE.manifest_key()] if refused else [])
@@ -1240,6 +1262,7 @@ def test_codex_prune_drops_every_table_row_of_a_thread_whose_rollout_is_gone(tmp
 
 
 def test_codex_prune_reclaims_the_freed_pages_and_truncates_the_wal(tmp):
+    """Empty is not absent: no rollout in the sessions dir means no thread is readable."""
     dirs = _home_with_db(tmp, [_thread_id(n) for n in range(40)],
                          item_bytes=20000)
     db = dirs["THREAD_HISTORY_DB"]
@@ -1263,13 +1286,6 @@ def test_codex_prune_keeps_a_live_thread_with_no_rollout_yet(tmp):
     with _held_writer_lock(dirs["WRITER_LOCKS_DIR"], live):
         _prune(dirs)
     assert _threads_in(dirs["THREAD_HISTORY_DB"], "thread_items") == [live]
-
-
-def test_codex_prune_prunes_every_thread_when_the_sessions_dir_is_empty(tmp):
-    """Empty is not absent: no rollout on disk means no thread is readable."""
-    dirs = _home_with_db(tmp, [_thread_id(1)])
-    _prune(dirs)
-    assert _threads_in(dirs["THREAD_HISTORY_DB"], "thread_items") == []
 
 
 def test_codex_prune_refuses_when_a_rollout_root_cannot_be_listed(tmp):
@@ -1305,16 +1321,6 @@ def test_codex_prune_refuses_when_a_walked_dir_cannot_be_listed(tmp):
         assert any("thread history: not pruned" in line for line in said), (name, said)
 
 
-def test_codex_prune_without_an_archived_sessions_dir_still_prunes(tmp):
-    """Codex creates archived_sessions on first archive; absent means none."""
-    kept, gone = _thread_id(1), _thread_id(2)
-    dirs = _home_with_db(tmp, [kept, gone])
-    _rollout_file(dirs["SESSIONS_DIR"], kept)
-    assert not dirs["ARCHIVED_SESSIONS_DIR"].exists()
-    _prune(dirs)
-    assert _threads_in(dirs["THREAD_HISTORY_DB"], "thread_items") == [kept]
-
-
 def test_codex_prune_skips_without_error_while_a_writer_holds_the_db(tmp):
     dirs = _home_with_db(tmp, [_thread_id(1)])
     with contextlib.closing(sqlite3.connect(dirs["THREAD_HISTORY_DB"],
@@ -1328,10 +1334,12 @@ def test_codex_prune_skips_without_error_while_a_writer_holds_the_db(tmp):
 
 
 def test_codex_prune_skips_a_table_an_older_schema_lacks(tmp):
+    """With no archived_sessions dir too: Codex creates it on first archive; absent means none."""
     tables = tuple(t for t in _TABLES if t != "thread_realtime_items")
     kept, gone = _thread_id(1), _thread_id(2)
     dirs = _home_with_db(tmp, [kept, gone], tables=tables)
     _rollout_file(dirs["SESSIONS_DIR"], kept)
+    assert not dirs["ARCHIVED_SESSIONS_DIR"].exists()
     said = _prune(dirs)
     for table in tables:
         assert _threads_in(dirs["THREAD_HISTORY_DB"], table) == [kept], table
@@ -1394,19 +1402,6 @@ def test_codex_keeps_a_stale_rollout_a_live_writer_still_holds(tmp):
                                          _cutoff())
             assert path.exists()
             assert any("kept, a live writer still holds it" in line for line in said), said
-
-
-def test_codex_main_prunes_thread_history_after_the_rollout_pass(tmp):
-    sessions = Path(tmp) / "sessions"
-    kept = _thread_id(1)
-    _rollout(sessions, "21", kept, {"session_id": kept, "cwd": "/proj"})
-    db = _history_db(Path(tmp) / "thread_history_1.sqlite", [kept, _thread_id(2)])
-    client = _util.FakeS3(_BUCKET)
-    code, out = _run_main(_CODEX, tmp, ["archive-codex-sessions"], client,
-                          SESSIONS_DIR=sessions, THREAD_HISTORY_DB=db)
-    assert code == 0
-    assert _threads_in(db, "thread_items") == [kept]
-    assert "thread history: pruned" in out
 
 
 def test_codex_main_uploads_and_succeeds_while_the_db_is_locked(tmp):

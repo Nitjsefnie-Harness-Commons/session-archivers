@@ -118,7 +118,14 @@ rollout past the retention gate is deleted only together with every other
 rollout of its thread (a subagent is a thread of its own) on disk, and while
 any of them is kept for any reason (still recent, not yet verified in the
 bucket, or one of the reasons above), all of them are; a stale one kept that
-way is logged as kept because another rollout of its thread is on disk. After
+way is logged as kept because another rollout of its thread is on disk. A
+fork reads, as the prefix of its history, the rollout its `session_meta`
+`history_base` names by rollout id (the `<rollout-id>` in a revert's file
+name, the thread id in any other's), so a rollout that stays on disk, in
+`archived_sessions/` or kept for any reason, keeps that one too, with its
+thread and the rollout it names in turn, logged as kept because a rollout on
+disk reads it as its history base. Not the reverse: a stale fork is deleted
+while the rollout it names stays. After
 the rollout pass it also prunes `~/.codex/thread_history_1.sqlite`, Codex's
 rebuildable projection of the rollouts. Codex cannot read a thread's rows
 there once the rollout is gone, and nothing else deletes them. The prune keeps

@@ -480,7 +480,7 @@ def test_claude_main_archives_uploads_and_saves_only_the_manifests_it_changed(tm
         for run, known, uploaded, pages in ((1, 4, 1, [-(-n // 10), 1, 1, 1]), (2, 3, 0, [-(-n // 10) + 1, 2, 2, 2])):
             code, out = _claude_main(home, ["--days", "3"], fakes[0], zai_client=fakes[1], local_client=fakes[2],
                                      openrouter_client=fakes[3], BUCKET="claude-only", LOG_FILE=home / f"{run}.log")
-            assert (code, [fake.puts for fake in fakes]) == (0, [["p/s1/s1.jsonl.xz", key], [], [], []]), run
+            assert (code, [fake.puts for fake in fakes], fakes[0].conditioned) == (0, [["p/s1/s1.jsonl.xz", key], [], [], []], []), run
             assert [fake.pages for fake in fakes] == pages, (n, run, "pages listed so far")
             assert out.count(f"manifest {key}: 0 known stored objects") == known, "one per bucket"
             assert f"done — uploaded={uploaded} deleted=0 failures=0 skipped_unknown=0" in out
@@ -1089,7 +1089,7 @@ def test_codex_main_archives_and_saves_the_manifest(tmp):
     client = _util.FakeS3(_BUCKET)
     code, out = _run_main(_CODEX, tmp, ["archive-codex-sessions", "--days", "3"],
                           client, SESSIONS_DIR=sessions)
-    assert code == 0
+    assert code == 0 and client.conditioned == []
     assert f"sessions/{_CODEX.project_hash('/proj')}/1-2-3-4-5/wire.jsonl.xz" in client.objects
     assert _STORE.manifest_key() in client.objects
     assert ("uploaded=2 deleted=0 failed=0 skipped=0" in out, "thread history: pruned" in out,
@@ -1610,6 +1610,26 @@ def test_kimi_user_history_uploads_nothing_unread_over_a_key_after_a_held_check(
     assert _history_run(client, entry.parent) == (2, 0, 0) and f"user-history/h/{hashlib.sha256(b'theirs').hexdigest()}.jsonl.xz" in client.objects
 
 
+def test_kimi_user_history_uploads_nothing_over_what_another_machine_stored_after_its_read(tmp):
+    """Another machine's whole run lands between a run's read of the key and its put: the bucket refuses that put,
+    one failure with the file kept, and the next run keeps theirs first. Only those puts carry a condition."""
+    entry, theirs = _write(Path(tmp) / "a" / "h.jsonl", _OLD, days_old=10), _write(Path(tmp) / "b" / "h.jsonl", b"theirs")
+
+    class _Raced(_STORE.Store):  # pylint: disable=too-few-public-methods
+        def stored(self, key):
+            read = super().stored(key)
+            _history_run(self.client, theirs.parent)
+            return read
+    client, kept = _util.FakeS3(_BUCKET), f"user-history/h/{hashlib.sha256(b'theirs').hexdigest()}.jsonl.xz"
+    assert _history_run(client, entry.parent) == (1, 1, 0) and not entry.exists()
+    ours = client.get_object(Bucket=_BUCKET, Key=_HKEY)["ETag"]
+    _write(entry, _OLD + _NEW, days_old=10)
+    assert _history_run(client, entry.parent, _Raced) == (0, 0, 1) and lzma.decompress(client.objects[_HKEY]) == b"theirs" and entry.exists()
+    tag = client.get_object(Bucket=_BUCKET, Key=_HKEY)["ETag"]
+    assert _history_run(client, entry.parent) == (2, 1, 0) and client.conditioned == [(_HKEY, None, "*"), (_HKEY, ours, None), (_HKEY, tag, None)]
+    assert {k: lzma.decompress(v) for k, v in client.objects.items() if k.startswith("user-history/")} == {_HKEY: _OLD + _NEW, _KEPT_OLD: _OLD, kept: b"theirs"}
+
+
 def test_kimi_user_history_keeps_a_plain_form_before_dropping_it_and_a_dry_run_keeps_nothing(tmp):
     plain = _HKEY.removesuffix(".xz")
     for dry_run, xz, puts, deletes in ((True, _OLD, [], []), (False, _NEW[:9], [_KEPT_OLD, _HKEY], [plain])):
@@ -1819,7 +1839,7 @@ def test_kimi_main_archives_all_three_sources(tmp):
     _kimi_code_session(kc, "wd_p_0123456789ab", "ses_1")
     client = _util.FakeS3(_BUCKET)
     code, out = _run_main(_KIMI, tmp, ["archive-kimi-sessions", "--days", "3"], client, **_kimi_main_dirs(tmp, kimi_dir, kc))
-    assert code == 0 and "sessions/hash1/uuid-1/wire.jsonl.xz" in client.objects
+    assert code == 0 and "sessions/hash1/uuid-1/wire.jsonl.xz" in client.objects and client.conditioned == [("user-history/hash1.jsonl.xz", None, "*")]
     assert "user-history/hash1.jsonl.xz" in client.objects and "sessions/0123456789ab/ses_1/wire.jsonl.xz" in client.objects
     assert _STORE.manifest_key() in client.objects and f"manifest {_STORE.manifest_key()}: 0 known stored objects" in out
     assert "done — uploaded=9 deleted=0 failures=0" in out

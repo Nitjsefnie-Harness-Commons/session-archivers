@@ -13,15 +13,15 @@ Designed to run hourly via cron. Behaviour per run:
    beside its own .jsonl is left out. Upload the JSONL of each key's newest
    remaining rollout, the sessions/ one on an mtime tie (skipped while its
    manifest signature matches).
-3. Publish one sessions/<hash>/project.json marker per project so the
-   dashboard can show a path instead of a hash.
-4. Delete a sessions/ rollout once the bucket verifiably holds it AND it
+3. Delete a sessions/ rollout once the bucket verifiably holds it AND it
    is older than DAYS, unless a live Codex writer still holds its
    thread-writer lock or another rollout of its key is on disk. Never one
    in archived_sessions/: Codex unarchives a thread by moving its rollout
    back, and fails once it is gone. One rollout kept for any reason keeps
    all it reads, in turn: its thread whole, as a revert reads its source,
    and the one its session_meta history_base names, as a fork reads it.
+4. Publish one sessions/<hash>/project.json marker per project so the
+   dashboard can show a path instead of a hash.
 5. Log a one-liner summary to ~/.codex/archive-codex-sessions.log.
 6. Prune ~/.codex/thread_history_1.sqlite: drop the rows of every thread
    whose rollout is no longer on disk (see prune_thread_history).
@@ -29,10 +29,10 @@ Designed to run hourly via cron. Behaviour per run:
 WHY THE KEY LAYOUT IS THE KIMI ONE, NOT A CODEX-SHAPED ONE
 ----------------------------------------------------------
 On disk Codex is date-bucketed (YYYY/MM/DD/rollout-<ts>-<uuid>.jsonl) and
-carries no project in the path. That layout cannot be uploaded as-is:
-backend/ingest.py reads project_id and session_id OUT OF THE KEY, before it
-fetches anything. So the archiver does the translation, as the Kimi one does
-for kimi-code:
+carries no project in the path. That layout cannot be uploaded as-is: the
+external dashboard's ingest reads project_id and session_id OUT OF THE KEY,
+before it fetches anything. So the archiver does the translation, as the Kimi
+one does for kimi-code:
 
   sessions/<md5(cwd)[:12]>/<thread_id>/wire.jsonl[.xz]
   sessions/<md5(cwd)[:12]>/<thread_id>/rollouts/<rollout_id>/wire.jsonl[.xz]
@@ -43,9 +43,9 @@ for kimi-code:
     which Codex makes its session_id: <thread_id> keys it.
   * Any other MAIN rollout, like a revert's (<thread-id>_<rollout-id>
     in its name), shares that session_id: it is keyed under rollouts/.
-  * A SUBAGENT thread REUSES its parent's session_id (42 files on this box
-    share 2 thread ids), so it is keyed per file by the uuid in its name,
-    under subagents/, which gives ingest is_main.
+  * A SUBAGENT thread REUSES its parent's session_id, so it is keyed per
+    file by the uuid in its name, under subagents/, which gives ingest
+    is_main.
 
 <thread_id> groups a thread's reverts and subagents: one logical session,
 as usage_rollup is keyed by session_id, and ingest reads any wire.jsonl
@@ -53,7 +53,7 @@ below it without subagents/ as its main file.
 
 Flags:
   --days N    retention threshold for the delete gate (default 3)
-  --dry-run   preview every action; no R2 puts, no local removals
+  --dry-run   preview: upload and delete nothing; still writes lock and log
 
 Exit code: 1 if a .zst would not inflate, an upload (not the manifest) failed
 or the run raised, else 0.
@@ -386,7 +386,7 @@ def _history_base(path):
 
 def _retire_threads(dest, ready, found):
     '''Delete each retirable rollout no rollout staying on disk reads (its
-    thread, its history_base: step 4), newest name first.'''
+    thread, its history_base: step 3), newest name first.'''
     return lineage.retire(dest, set(ready), found, lambda p: (rollout_thread_id(p), rollout_id(p), _history_base(p)))
 
 

@@ -4,6 +4,7 @@
     "include": [
         "session_archivers",
         ".github/scripts/perf_gate.py",
+        ".github/scripts/perf_gate_selftest.py",
         ".github/scripts/perf_workloads.py"
     ],
     "exclude": [

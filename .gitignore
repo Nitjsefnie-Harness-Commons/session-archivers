@@ -51,6 +51,7 @@
 !/.github/scripts/diff_coverage.py
 !/.github/scripts/gate_base_freshness.py
 !/.github/scripts/perf_gate.py
+!/.github/scripts/perf_gate_selftest.py
 !/.github/scripts/perf_workloads.py
 !/.github/scripts/ratchet_thresholds.py
 !/.github/size-baseline.json

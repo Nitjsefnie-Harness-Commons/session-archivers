@@ -1,4 +1,4 @@
-"""How an archiver talks to its bucket: one key layout, one manifest format.
+"""How an archiver talks to its bucket: one manifest format.
 
 Each archiver keeps its OWN bucket — R2_BUCKET_CLAUDE, R2_BUCKET_KIMI,
 R2_BUCKET_CODEX, three separate destinations, and `Store` takes the bucket

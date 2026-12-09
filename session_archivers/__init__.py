@@ -10,9 +10,9 @@ of EVERY model family its transcript names, so a session both Claude Code and
 GLM wrote lands in R2_BUCKET_CLAUDE and R2_BUCKET_ZAI alike, and one naming no
 known family is skipped entirely rather than filed somewhere plausible.
 
-What the three DO share is the way each one is written to — one key layout,
-one compression policy, one per-machine manifest, one single-instance lock —
-so a dashboard reads all three the same way. That half lives here:
+What the three DO share is the way each one is written to — one compression
+policy, one per-machine manifest, one single-instance lock — so a dashboard
+reads all three the same way. That half lives here:
 
   * `store.py`   — the destination: manifest, inventory, the upload forms.
                    Takes the bucket name as an argument.

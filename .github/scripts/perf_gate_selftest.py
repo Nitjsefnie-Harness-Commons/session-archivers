@@ -218,3 +218,7 @@ def self_test():
         _self_test_git(scratch)
         _self_test_measure(scratch)
         _self_test_main(scratch)
+
+
+if __name__ == '__main__':
+    sys.exit('run perf_gate.py --self-test, which imports this module')

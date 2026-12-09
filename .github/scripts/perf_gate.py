@@ -5,10 +5,10 @@ Ir(--repeat K) - Ir(--repeat 0), so start-up and fixtures never count.
 check exits 1 on a workload over budget * (1 + tolerance), missing, failed
 or unbudgeted, a Python other than the budget's, or a raise of
 --head-budget (default --budget) over --base-budget that --range does not
-declare; it prints the table and the budget re-recorded from the counts. tighten lowers a count under budget *
-(1 - tolerance): exit 0 written, 3 nothing lower. Exit 2 on a malformed
-document or argument. --self-test runs perf_gate_selftest.py, as ci-gate.yml's
-aggregate job does.
+declare; it prints the table and the budget re-recorded from the counts.
+tighten lowers a count under budget * (1 - tolerance): exit 0 written, 3
+nothing lower. Exit 2 on a malformed document or argument. --self-test runs
+perf_gate_selftest.py, as ci-gate.yml's aggregate job does.
 """
 import argparse
 import copy

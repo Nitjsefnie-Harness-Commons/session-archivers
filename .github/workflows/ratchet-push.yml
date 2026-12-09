@@ -171,9 +171,16 @@ jobs:
               return json.dumps(first, sort_keys=True) == json.dumps(second, sort_keys=True)
 
 
+          def unique(pairs):
+              keys = [key for key, _ in pairs]
+              if len(set(keys)) != len(keys):
+                  raise ValueError('a key is repeated')
+              return dict(pairs)
+
+
           try:
               with open(sys.argv[1], encoding='utf-8') as merged:
-                  new = json.load(merged)
+                  new = json.load(merged, object_pairs_hook=unique)
           except ValueError:
               sys.exit(3)
           with open(sys.argv[2], encoding='utf-8') as fetched:

@@ -168,11 +168,7 @@ def _instructions(valgrind, workloads, name, repeat, work, env):
     out.unlink(missing_ok=True)
     command = [*valgrind, '--tool=callgrind', '--trace-children=no', f'--callgrind-out-file={out}',
                sys.executable, str(workloads), name, '--repeat', str(repeat)]
-    try:
-        run = subprocess.run(command, env=env, capture_output=True, text=True, timeout=900, check=False)
-    except subprocess.TimeoutExpired:
-        print(f'{name} --repeat {repeat}: timed out', file=sys.stderr)
-        return None
+    run = subprocess.run(command, env=env, capture_output=True, text=True, timeout=900, check=False)
     total = _summary(out.read_text(encoding='utf-8')) if out.exists() else None
     if run.returncode or total is None:
         print(f'{name} --repeat {repeat}: exit {run.returncode}, summary {total}', run.stderr[-3000:], sep='\n', file=sys.stderr)
@@ -316,18 +312,12 @@ def _self_test_documents():
     for bad in (_doc(schema_version=2), _doc(schema_version=True), _doc(counter='Ir'), _doc(tolerance=1), _doc(tolerance=-0.1),
                 _doc(tolerance=float('nan')), _doc(tolerance=True), _doc(tolerance='0.01'), _doc(python='3.15'), _doc(python=3),
                 _doc(workloads={'a': 0}), _doc(workloads={'a': True}), _doc(workloads={'a': 1.5}), _doc(environment=[]),
-                _doc(extra=1), {k: v for k, v in good.items() if k != 'python'}):
-        try:
-            budget(bad)
-        except ValueError:
-            continue
-        raise AssertionError(f'accepted {bad}')
-    for bad in ({'python': '3', 'environment': {}, 'workloads': {}}, _counts({'a': -1}), _counts([])):
-        try:
-            counts(bad)
-        except ValueError:
-            continue
-        raise AssertionError(f'accepted {bad}')
+                _doc(extra=1), {k: v for k, v in good.items() if k != 'python'}, {'python': '3', 'environment': {}, 'workloads': {}},
+                _counts({'a': -1}), _counts([])):
+        for reader in (budget, counts):
+            with contextlib.suppress(ValueError):
+                reader(bad)
+                raise AssertionError(f'{reader.__name__} accepted {bad}')
 
 
 def _self_test_verdicts(scratch):

@@ -123,24 +123,20 @@ def load_kimi_code_workdirs():
 
 
 def _workdir_from_state(session_dir: Path) -> str | None:
-    '''Derive workDir from a kimi-code session's state.json homedir path.
+    '''The `cwd` a kimi-code session's state.json records, as recorded.
 
-    The fallback for a box with no session_index.jsonl.
+    The fallback for a bucket session_index.jsonl lacks. None when there is
+    no readable JSON object with a non-empty string `cwd`.
     '''
     state = session_dir / 'state.json'
     if not state.is_file():
         return None
     try:
         data = json.loads(state.read_text(encoding='utf-8'))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return None
-    homedir = data.get('agents', {}).get('main', {}).get('homedir', '')
-    if not homedir:
-        return None
-    # Strip .../sessions/wd_<bucket>/ses_<uuid>/agents/main -> project root.
-    m = re.match(r'^(.*)/sessions/wd_[^/]+/ses_[^/]+/agents/main$',
-                 homedir.replace('\\', '/'))
-    return m.group(1) if m else None
+    cwd = data.get('cwd') if isinstance(data, dict) else None
+    return cwd if isinstance(cwd, str) and cwd else None
 
 
 def _publish_marker(dest, session_hash, path):

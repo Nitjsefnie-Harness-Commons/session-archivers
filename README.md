@@ -273,11 +273,8 @@ The Kimi and Codex archivers also write one `sessions/<hash>/project.json`,
 `{"path": "<path>"}`, for each `<hash>` they find a path for: the working
 directory as Codex or Kimi recorded it, or, for a Kimi Code
 `wd_<slug>_<hash>/` that `~/.kimi-code/session_index.jsonl` does not list,
-the main agent's `homedir` in a session's `state.json`, each `\` turned into
-`/` and its `/sessions/.../agents/main` ending cut off. Kimi Code writes that
-`homedir` as the session's own `agents/main` directory, so this fallback path
-is the directory that holds Kimi Code's `sessions/`, not a working
-directory. Either usually names the user account. Each bucket the machine
+the `cwd` that the `state.json` of one of its sessions records, as recorded.
+Either usually names the user account. Each bucket the machine
 stores a file in also gets its manifest, `manifests/<id>.json` (see above),
 which lists the key of each file the machine stored there, with the file's
 modification time and size.

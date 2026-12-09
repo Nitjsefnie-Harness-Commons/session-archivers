@@ -1463,17 +1463,18 @@ def test_kimi_code_workdirs_maps_the_bucket_hash_to_the_project(tmp):
 
 
 def test_kimi_workdir_falls_back_to_the_session_state(tmp):
-    """Without session_index.jsonl the homedir in state.json still has it;
-    None when it cannot tell."""
-    session = Path(tmp) / "ses_1"
-    _write(session / "state.json", json.dumps({"agents": {"main": {
-        "homedir": "/h/proj/sessions/wd_p_0123456789ab/ses_1/agents/main"}}}))
-    assert _KIMI._workdir_from_state(session) == "/h/proj"
+    """Without session_index.jsonl the `cwd` state.json records is the workdir,
+    as recorded; the homedir beside it names the data directory, never it."""
+    main = {"main": {"homedir": "/h/.kimi-code/sessions/wd_p_0123456789ab/ses_1/agents/main"}}
+    rows = (("posix", {"cwd": "/h/proj", "agents": main}, "/h/proj"),
+            ("windows", {"cwd": "C:\\Users\\a\\proj", "agents": main}, "C:\\Users\\a\\proj"),
+            ("old shape", {"agents": main}, None), ("empty", {"cwd": "", "agents": main}, None),
+            ("list", {"cwd": ["/h/proj"], "agents": main}, None), ("array", ["/h/proj"], None),
+            ("broken", "{not json", None), ("binary", b"\xff", None))
+    for name, body, want in rows:
+        _write(Path(tmp) / name / "state.json", body if isinstance(body, (str, bytes)) else json.dumps(body))
+        assert _KIMI._workdir_from_state(Path(tmp) / name) == want, name
     assert _KIMI._workdir_from_state(Path(tmp) / "no-session") is None
-    for name, body in (("broken", "{not json"), ("empty", '{"agents": {"main": {}}}'),
-                       ("odd", '{"agents": {"main": {"homedir": "/somewhere/else"}}}')):
-        _write(Path(tmp) / name / "state.json", body)
-        assert _KIMI._workdir_from_state(Path(tmp) / name) is None, name
 
 
 def test_kimi_archives_a_legacy_session_and_its_project_marker(tmp):
@@ -1610,10 +1611,9 @@ def _kimi_code_session(kc, bucket, session, workdir=None):
     _write(sess / "agents" / "main" / "wire.jsonl", '{"main": 1}\n')
     _write(sess / "agents" / "agent-1" / "wire.jsonl", '{"sub": 1}\n')
     _write(sess / "agents" / "agent-1" / "blobs" / "s" / "shot.json", "{}")
-    state = {"agents": {"main": {}}}
+    state = {"agents": {"main": {"homedir": str(sess / "agents" / "main")}}}
     if workdir:
-        state["agents"]["main"]["homedir"] = (
-            f"{workdir}/sessions/{bucket}/{session}/agents/main")
+        state["cwd"] = workdir
     _write(sess / "state.json", json.dumps(state))
     for rel in ("agents/main/plans/p1.md", "tasks/t1/output.log", "upcoming-goals.json"):
         _write(sess / rel, "x\n")

@@ -4,7 +4,7 @@
   },
   "schema_version": 1,
   "baseline": {
-    "tests/test_archive_walks.py": 1891,
-    "tests/test_store.py": 532
+    "tests/test_archive_walks.py": 1882,
+    "tests/test_store.py": 528
   }
 }

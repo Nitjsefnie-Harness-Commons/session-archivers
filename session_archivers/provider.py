@@ -19,7 +19,7 @@ the transcript. `<synthetic>` is Claude Code's placeholder for locally
 generated messages and is ignored outright — evidence of nothing.
 
 Unclassifiable — no assistant entry at all, only unknown model ids, or only
-`<synthetic>` — is empty on both sets, and the caller skips the session
+`<synthetic>` — has no known family, and the caller skips the session
 entirely: it is never uploaded, never deleted, and logged instead.
 """
 

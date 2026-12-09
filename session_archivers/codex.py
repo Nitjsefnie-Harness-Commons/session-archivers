@@ -461,7 +461,7 @@ def main():
     ap.add_argument('--days', type=int, default=DAYS,
                     help='retention threshold for the delete gate')
     ap.add_argument('--dry-run', action='store_true',
-                    help='preview every action; no R2 puts, no local removals')
+                    help='upload and delete nothing, logging what it would')
     args = ap.parse_args()
 
     log = runtime.Logger(LOG_FILE)

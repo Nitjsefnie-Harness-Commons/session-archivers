@@ -1598,7 +1598,7 @@ def test_kimi_user_history_keeps_a_plain_form_before_dropping_it_and_a_dry_run_k
     for dry_run, puts, deletes in ((True, [], []), (False, [_KEPT_OLD, _HKEY], [plain])):
         stale = _write(Path(tmp) / str(dry_run) / "h.jsonl", _NEW, days_old=10)
         dest, client, said = _dest(dry_run)
-        client.objects[plain] = _OLD
+        client.objects = {_HKEY: lzma.compress(_NEW[:9]), plain: _OLD}  # the file extends the first only
         dest.inventory()
         with sandbox(_KIMI, USER_HISTORY_DIR=stale.parent):
             assert _KIMI.archive_user_history(dest, _cutoff()) == (2, 1, 0)

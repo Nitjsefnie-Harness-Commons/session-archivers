@@ -1463,8 +1463,8 @@ def test_kimi_code_workdirs_maps_the_bucket_hash_to_the_project(tmp):
 
 
 def test_kimi_workdir_falls_back_to_the_session_state(tmp):
-    """Without session_index.jsonl the `cwd` state.json records is the workdir,
-    as recorded; the homedir beside it names the data directory, never it."""
+    """A bucket session_index.jsonl lacks takes the `cwd` state.json records,
+    as recorded; an agent's homedir is not a working directory."""
     main = {"main": {"homedir": "/h/.kimi-code/sessions/wd_p_0123456789ab/ses_1/agents/main"}}
     rows = (("posix", {"cwd": "/h/proj", "agents": main}, "/h/proj"),
             ("windows", {"cwd": "C:\\Users\\a\\proj", "agents": main}, "C:\\Users\\a\\proj"),

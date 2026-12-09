@@ -2,7 +2,9 @@
     "typeCheckingMode": "basic",
     "pythonVersion": "3.14",
     "include": [
-        "session_archivers"
+        "session_archivers",
+        ".github/scripts/perf_gate.py",
+        ".github/scripts/perf_workloads.py"
     ],
     "exclude": [
         "**/__pycache__",

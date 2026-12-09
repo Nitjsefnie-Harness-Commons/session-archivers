@@ -45,10 +45,13 @@
 !/.github/ci-thresholds.json
 !/.github/comment-share.json
 !/.github/dependabot.yml
+!/.github/perf-budget.json
 !/.github/scripts/
 !/.github/scripts/aggregate_gate.py
 !/.github/scripts/diff_coverage.py
 !/.github/scripts/gate_base_freshness.py
+!/.github/scripts/perf_gate.py
+!/.github/scripts/perf_workloads.py
 !/.github/scripts/ratchet_thresholds.py
 !/.github/size-baseline.json
 !/.github/workflows/actionlint.yml

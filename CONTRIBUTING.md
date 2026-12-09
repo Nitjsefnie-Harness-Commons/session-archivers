@@ -56,6 +56,17 @@ python -m coverage report --precision=1 --fail-under="$(
 pip install --require-hashes -r requirements-build.txt
 python -m build --wheel
 
+# tests, perf job: needs valgrind on PATH (CI installs it with apt) and the
+# Python .github/perf-budget.json names, or check fails; a pull request is
+# judged from its merge base. Only the CI runner's counts are budgets.
+pip install .
+python .github/scripts/perf_gate.py measure --out perf-counts.json
+base="$(git merge-base origin/main HEAD)"
+git show "$base:.github/perf-budget.json" > base-perf-budget.json
+python .github/scripts/perf_gate.py check --counts perf-counts.json \
+  --budget .github/perf-budget.json --range "$base..HEAD" \
+  --base-budget base-perf-budget.json
+
 # audit, through Nitjsefnie-Actions/dependency-audit: the package, then every
 # root requirements manifest
 pip install -r requirements-pip-audit.txt
@@ -78,9 +89,10 @@ export SESSION_ARCHIVERS_HEAD_SHA="$(git rev-parse HEAD)"
 python3 .github/scripts/gate_base_freshness.py
 
 # ci gate, aggregate job: the patch coverage reporter's parsers, the coverage
-# floor ratchet's rules and the fold on inline fixtures
+# floor ratchet's rules, the perf gate's rules and the fold on inline fixtures
 python3 .github/scripts/diff_coverage.py --self-test
 python3 .github/scripts/ratchet_thresholds.py --self-test
+python3 .github/scripts/perf_gate.py --self-test
 python3 .github/scripts/aggregate_gate.py --self-test
 ```
 
@@ -135,19 +147,55 @@ python3 .github/scripts/aggregate_gate.py --self-test
   `.github/ci-thresholds.json` with the total it was set from. On a push to
   `main` that measures more than 1.5 points above that total, the coverage job
   stages a raised record (floor 1.5 under the new total, never lower than
-  before) and the `ratchet push` workflow commits it to `main` with a deploy
-  key. If `main` moved past the measured commit, a change to any other path
-  makes the measurement stale and drops the raise; a change to that file alone
-  is merged three-way, so a hand raise in between survives, and a conflict
-  drops the raise, as do a measured commit missing from `main`'s history and a
-  merge that is not valid JSON. A push rejected while `main` stood still fails
-  the run; one rejected after `main` moved drops the raise. A record that does
-  not raise `main`'s (a floor below it, a measured total not above it, another
-  `schema_version` or cell, a value that is not a finite number) or whose floor
-  is above its own measured total fails the run and pushes nothing. A dropped
+  before) and the `ratchet push` workflow commits it to `main`. A dropped
   raise returns with the next push that measures more than 1.5 points above
   the recorded total. A hand raise is an edit to that file; write tests rather
   than lower it to fit a result.
+- The perf budgets are a ratchet too, recorded in `.github/perf-budget.json`:
+  a callgrind instruction count per workload, with the `tolerance` and the
+  exact `python` they hold for; take every value from the CI runner's own
+  measurement, never from a local run. The `perf` job fails a workload above
+  its budget times one plus the tolerance. On a push to `main` it lowers each
+  budget whose count is below the budget times one minus the tolerance to that
+  count, and `ratchet push` commits the lowered document; a pull request
+  lowers nothing, and the gate never raises a budget. A raise (a workload's
+  value up, a workload added, `tolerance` up, `python` changed) passes only
+  when, for each raised value, a commit in the judged range that changes
+  `.github/perf-budget.json` and no other file carries exactly the line
+  `Budget-Raise: .github/perf-budget.json <key> <from> -> <to>` (`<key>` is
+  `workloads.<name>`, `tolerance` or `python`; `<from>` is `none` for an added
+  workload; a failing check prints the line each raise needs), and the range
+  also holds a commit whose subject type is `feat` (`feat:` or
+  `feat(<scope>):`, either with `!`). A raise with no line, a line the diff
+  does not carry exactly (another value, a second copy, a key that did not
+  rise), a line starting `Budget-Raise` in any other form, or such a line on a
+  commit that touches any other file fails the job. `schema_version` and
+  `counter` never change. Removing a workload's budget needs no line, and the
+  job then fails while that workload is still measured. A pull request is
+  judged from its merge base, with the budget read there, and a push from the
+  previous tip of `main`; a push that creates `main`, a dispatched run and a
+  base with no budget document skip the raise check. The check's step summary
+  prints the budget re-recorded from the run's counts, the values a
+  deliberate raise takes.
+- `ratchet push` runs when a `ci gate` run on a push to `main` succeeds and
+  commits what that run staged, the coverage raise, the lowered perf budgets
+  or both in one commit whose subject names them, onto freshly fetched `main`
+  with a deploy key; it checks out and runs no repository code. If `main`
+  moved past the measured commit, a change to any path but those two records
+  makes the measurement stale and drops the run; a change to the records alone
+  is merged three-way, each file on its own, so a hand edit in between
+  survives, and a conflict in either file drops the run, as do a measured
+  commit missing from `main`'s history, a merge that is not valid JSON and a
+  change `main` made to the perf budget's `python`, since the counts were
+  measured under the one it replaced. A push rejected while `main` stood still
+  fails the run; one rejected after `main` moved drops it. A coverage record
+  that does not raise `main`'s (a floor below it, a measured total not above
+  it, another `schema_version` or cell, a value that is not a finite number)
+  or whose floor is above its own measured total fails the run, and so does a
+  perf document that is not a pure lowering of `main`'s (other keys, any other
+  field changed, a workload that is not a positive integer at or below
+  `main`'s, none below it). A drop or a refusal of either document pushes
+  nothing the run staged.
 - Four more workflows check a pull request and need GitHub to run, so they
   have no local command: `pr gate` (the description against
   `.github/PULL_REQUEST_TEMPLATE.md`, Conventional Commits subjects, issue

@@ -12,22 +12,20 @@ family is skipped entirely rather than filed somewhere plausible.
 
 What the three DO share is the way each one is written to — one key layout,
 one compression policy, one per-machine manifest, one single-instance lock —
-so a dashboard reads all three the same way. That half lives in two modules:
+so a dashboard reads all three the same way. That half lives here:
 
-  * `store.py`   — the destination. Compression, manifest, inventory, the
-                   upload forms. Takes the bucket name as an argument.
-  * `uploads.py` — how store.py stores a file: which keys go xz, at what
-                   preset, and the signature its manifest records.
+  * `store.py`   — the destination: manifest, inventory, the upload forms.
+                   Takes the bucket name as an argument.
+  * `uploads.py` — compression, once per file for all its buckets.
   * `runtime.py` — the host. Logging, the lock, the retention predicate, the
                    local scratch sweeps.
   * `provider.py` — which model families a transcript names: zai (GLM),
                    local (a local inference server), claude (Anthropic) or
                    openrouter (OpenRouter's Anthropic-compatible endpoint).
 
-Those two were three identical copies until 1.1.0, which was correct while
-these were standalone scripts copied onto a machine one file at a time. They
-install as one package, so the copies bought nothing but three places for a
-fix to land in two of.
+Those two were three identical copies until 1.1.0, as standalone scripts
+copied onto a machine one file at a time. Installed as one package, the
+copies bought only three places for a fix to land in two of.
 
 They were extracted from the agent-harness-bundle, where they ran only on
 whichever machine last exercised them by hand. Here CI runs their suite on

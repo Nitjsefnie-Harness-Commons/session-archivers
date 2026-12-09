@@ -49,7 +49,7 @@ import shutil
 import time
 from pathlib import Path
 
-from . import provider, runtime, store
+from . import provider, runtime, store, uploads
 from .settings import setting
 
 # R2 targets. Credentials and account live in the `env` block of
@@ -250,6 +250,19 @@ def archive_projects(dest, zai_dest, cutoff, local_dest=None,
         reachable = [route for route in targets if route not in unreachable]
         return reachable, len(reachable) == len(targets)
 
+    def settle(outcomes, what, tail=''):
+        '''Count each route's outcome; False when a route's write raised.'''
+        nonlocal n_uploaded, n_failed
+        ok = True
+        for route, done in outcomes.items():
+            if isinstance(done, Exception):
+                route.log(f'upload failed: {what} err={done}{tail}')
+                n_failed += 1
+                ok = False
+            else:
+                n_uploaded += done
+        return ok
+
     for project_dir in PROJECTS_DIR.iterdir():
         if not project_dir.is_dir():
             continue
@@ -273,29 +286,14 @@ def archive_projects(dest, zai_dest, cutoff, local_dest=None,
             targets, complete = targets_for(families)
             n_failed += not complete
 
-            ok = True
-            for route in targets:
-                try:
-                    if route.upload_file(jsonl, f'{r2_prefix}/{uuid}.jsonl'):
-                        n_uploaded += 1
-                except Exception as e:  # pylint: disable=broad-except
-                    route.log(f'upload failed: jsonl={jsonl} err={e}')
-                    n_failed += 1
-                    ok = False
-
-            if not ok:
+            if not settle(uploads.upload_file_to(
+                    targets, jsonl, f'{r2_prefix}/{uuid}.jsonl'), f'jsonl={jsonl}'):
                 continue
 
+            ok = True
             if uuid_dir.is_dir():
-                for route in targets:
-                    try:
-                        n_uploaded += route.upload_dir(uuid_dir,
-                                                       f'{r2_prefix}/data')
-                    except Exception as e:  # pylint: disable=broad-except
-                        route.log(f'upload failed: uuid_dir={uuid_dir} err={e} '
-                                  '(jsonl uploaded; not deleting either)')
-                        n_failed += 1
-                        ok = False
+                ok = settle(uploads.upload_dir_to(targets, uuid_dir, f'{r2_prefix}/data'),
+                            f'uuid_dir={uuid_dir}', ' (jsonl uploaded; not deleting either)')
 
             # Every route the session went to must hold every object.
             data = [(uuid_dir, f'{r2_prefix}/data')] if uuid_dir.is_dir() else []
@@ -332,17 +330,10 @@ def archive_projects(dest, zai_dest, cutoff, local_dest=None,
             if unknowns:
                 dest.log(f'unknown model ids in {sub}: '
                          f'{", ".join(sorted(unknowns))}')
-            ok = True
             targets, complete = targets_for(families)
             n_failed += not complete
-            for route in targets:
-                try:
-                    n_uploaded += route.upload_dir(sub,
-                                                   f'{project}/{sub.name}/data')
-                except Exception as e:  # pylint: disable=broad-except
-                    route.log(f'upload failed: orphan uuid_dir={sub} err={e}')
-                    n_failed += 1
-                    ok = False
+            ok = settle(uploads.upload_dir_to(targets, sub, f'{project}/{sub.name}/data'),
+                        f'orphan uuid_dir={sub}')
             if not ok or not complete or not runtime.may_delete(
                     sub, cutoff, targets, dest.log,
                     trees=[(sub, f'{project}/{sub.name}/data')]):

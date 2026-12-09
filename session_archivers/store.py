@@ -8,23 +8,16 @@ same way.
 
 The three archivers walk three different trees — Claude by project directory,
 Kimi by working directory, Codex in date buckets — but everything downstream
-of "here is a file, here is the key it belongs under" was identical in all
-three, down to the AST. It lives here now.
-
-That duplication was deliberate while these were standalone scripts: each one
-was copied onto a machine on its own and had to work with nothing else
-present. They install as one package now, so the only thing three copies buy
-is three places for a fix to land in two of.
-
-What the destination guarantees, and why a dashboard can read all three the
-same way:
+of "here is a file, here is the key it belongs under" is the same for all
+three, and lives here and in uploads.py. What the destination guarantees:
 
   * KEY LAYOUT is the archiver's business, not this module's — it takes the
     key it is given.
-  * COMPRESSION is uniform. Text types are always stored xz at `<key>.xz`;
-    every other type only when xz genuinely shrinks it. Readers inflate `.xz`
-    keys transparently, with no third-party dependency, because lzma is
-    stdlib.
+  * COMPRESSION is uniform. Text types are always stored xz at `<key>.xz`,
+    even when tiny (uniformity is worth more to a reader than the bytes a
+    small file loses); every other type only when xz genuinely shrinks it.
+    Readers inflate `.xz` keys transparently, with no third-party
+    dependency, because lzma is stdlib.
   * The MANIFEST is per machine, `manifests/<machine-hash>.json`, plain JSON,
     never compressed. It records `{store_key: [mtime_ns, size]}`, the local
     file's signature when it was stored, for every object an upload stores in
@@ -51,8 +44,8 @@ import boto3
 from botocore.config import Config
 
 from .settings import required, setting
-from .uploads import (MANIFEST_PREFIX, SPOOL, _dir_keys, _signature, compress,
-                      is_text, open_binary)
+from .uploads import (MANIFEST_PREFIX, _dir_keys, _signature, is_text,
+                      open_binary, upload_dir_to, upload_file_to)
 
 MACHINE_ID_SOURCES = (Path('/etc/machine-id'), Path('/var/lib/dbus/machine-id'))
 """Where an OS keeps its own random per-install id, if it keeps one."""
@@ -166,6 +159,13 @@ def _stored_forms(key):
     return (key,) if key.endswith('.xz') else (key + '.xz', key)
 
 
+def _settled(outcome):
+    '''One store's result, or its exception raised.'''
+    if isinstance(outcome, Exception):
+        raise outcome
+    return outcome
+
+
 def r2_config():
     """(account_id, access_key, secret_key) — resolved at CALL time.
 
@@ -268,8 +268,7 @@ class Store:
         return self.remote.get(key)
 
     def _put(self, key, body, size=None):
-        '''One PutObject of bytes or a binary file of `size` bytes, never a
-        multipart upload, which would bill three requests or more.'''
+        '''One PutObject: a multipart upload bills three requests or more.'''
         # A key past the last listed would add a page the whole listing pays.
         if self._truncated and key > self._last:
             self.whole_inventory()
@@ -357,45 +356,24 @@ class Store:
         '''Upload `local_path` under `key`. True when an upload happened.
 
         Skips while a stored form carries this file's signature, never on
-        size alone. The stale twin is deleted whenever the chosen form flips.
-        Where it chooses the form, it stores what the binary file
-        `opener(local_path)` reads, so a file kept compressed on disk is
-        stored as what it inflates to. It is compressed as it streams, into
-        a temporary file past SPOOL bytes, so memory stays bounded whatever
-        the file's size.
+        size alone, and a file gone since the walk. The stale twin is deleted
+        whenever the chosen form flips. Where it chooses the form, it streams
+        the binary file `opener(local_path)` through xz, so memory stays
+        bounded and a file kept compressed on disk is stored inflated.
         '''
-        try:
-            st = local_path.stat()
-        except OSError:
-            # It vanished between the walk and here; a live session directory
-            # changes under the archiver mid-run.
-            return False
+        return _settled(upload_file_to([self], local_path, key, opener)[self])
 
-        if key.startswith(MANIFEST_PREFIX + '/'):
-            return self._upload_verbatim(local_path, key, st, None)
-        sig = _signature(st)
-        if self._held(key, sig):
-            return False
-        if key.endswith('.xz'):
-            return self._upload_verbatim(local_path, key, st, sig)
-        if self.dry_run:
-            self._preview(key, st.st_size)
-            return True
+    def needs(self, key, sig):
+        '''Whether `upload_file_to` stores `key`: an unsigned one always.'''
+        return sig is None or not self._held(key, sig)
 
-        xz_key = key + '.xz'
-        with opener(local_path) as src, tempfile.SpooledTemporaryFile(SPOOL) as comp:
-            size = compress(src, comp)
-            if is_text(key) or comp.tell() < size:
-                self._store_form(xz_key, comp, comp.tell(), sig, key)
-            else:
-                self._store_form(key, src, size, sig, xz_key)
-        return True
-
-    def _preview(self, key, size):
+    def preview(self, key, size, sig):
         '''Only text is always xz; any other form is decided by compressing,
         which a preview skips.'''
         self._planned.add(key)
-        if is_text(key):
+        if sig is None or key.endswith('.xz'):
+            self.log(f'  DRY upload {key} ({size:,} B)')
+        elif is_text(key):
             self.log(f'  DRY upload {key}.xz ({size:,} B uncompressed; '
                      'compressed size not computed)')
         else:
@@ -418,33 +396,14 @@ class Store:
 
         Returns the number of objects uploaded, not files visited.
         '''
-        uploaded = 0
-        for path, key in _dir_keys(local_dir, prefix):
-            if self.upload_file(path, key):
-                uploaded += 1
-        return uploaded
+        return _settled(upload_dir_to([self], local_dir, prefix)[self])
 
     # --- storage forms -------------------------------------------------------
 
-    def _upload_verbatim(self, local_path, key, st, sig):
-        '''Store an object exactly as it sits on disk.
-
-        For inputs that are already compressed — re-compressing would
-        double-wrap them — and for the manifest, which is read back as plain
-        JSON and must never be xz'd. The manifest passes no `sig`, so it is
-        written every time.
-        '''
-        if self.dry_run:
-            self.log(f'  DRY upload {key} ({st.st_size:,} B)')
-            self._planned.add(key)
-            return True
-        with open_binary(local_path) as body:
-            self._store_form(key, body, st.st_size, sig)
-        return True
-
-    def _store_form(self, key, body, size, sig, twin=None):
-        '''Put the binary file `body`, from its start, as `key`; sign it with
-        `sig` unless that is None, and drop `twin`, the other form, if given.'''
+    def put_form(self, key, body, size, sig, twin=None):
+        '''Put the binary file `body`, from its start, as `key`, signed `sig`,
+        and drop `twin`, the other form. An `.xz` key goes as on disk, never
+        double-wrapped; so does the unsigned manifest, written every time.'''
         body.seek(0)
         self._put(key, body, size)
         if sig is not None:

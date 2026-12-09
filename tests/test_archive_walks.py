@@ -129,11 +129,11 @@ class _SkippingStore(_STORE.Store):  # pylint: disable=too-few-public-methods
         self.skip = tuple(skip)
         self.skipped = []
 
-    def upload_file(self, local_path, key, **kwargs):
+    def needs(self, key, sig):
         if any(fragment in key for fragment in self.skip):
             self.skipped.append(key)
             return False
-        return super().upload_file(local_path, key, **kwargs)
+        return super().needs(key, sig)
 
 
 def _skipping_dest(*fragments):
@@ -552,34 +552,22 @@ def _session_for(*models):
     return _session_body(_entries(*models))
 
 
-def test_claude_files_a_multi_family_session_into_every_bucket(tmp):
-    """A session both Claude Code and GLM wrote belongs in both buckets."""
-    projects = Path(tmp) / "projects"
-    uuid = "mm01-multi"
-    _write(projects / "p" / f"{uuid}.jsonl",
-           _session_for("claude-opus-5", "glm-5.3-flash"))
-    _write(projects / "p" / uuid / "tasks.json", "{}")
-    dest, zai, client, zai_client, _ = _dests()
-    assert _claude_walk(tmp, dest, zai, _cutoff(1)) == (4, 0, 0, 0)
-    for bucket in (client, zai_client):
-        assert f"p/{uuid}/{uuid}.jsonl.xz" in bucket.objects
-        assert f"p/{uuid}/data/tasks.json.xz" in bucket.objects
-
-
-def test_claude_deletes_a_multi_family_session_only_after_every_upload(tmp):
-    """Stale multi-family session: local deletion waits for BOTH buckets."""
+def test_claude_files_a_multi_family_session_into_every_bucket_compressed_once_then_deletes_it(tmp):
+    """A session both Claude Code and GLM wrote belongs in both buckets; a
+    stale one goes only once BOTH hold it."""
     projects = Path(tmp) / "projects"
     uuid = "mm02-multi"
-    jsonl = _write(projects / "p" / f"{uuid}.jsonl",
-                   _session_for("claude-opus-5", "glm-5.3-flash"), days_old=10)
+    body = _session_for("claude-opus-5", "glm-5.3-flash")
+    jsonl = _write(projects / "p" / f"{uuid}.jsonl", body, days_old=10)
     _write(projects / "p" / uuid / "tasks.json", "{}")
     dest, zai, client, zai_client, _ = _dests()
-    assert _claude_walk(tmp, dest, zai, _cutoff()) == (4, 1, 0, 0)
+    with mock.patch.object(lzma, "LZMACompressor", wraps=lzma.LZMACompressor) as packer:
+        assert _claude_walk(tmp, dest, zai, _cutoff()) == (4, 1, 0, 0)
+    assert packer.call_count == 2, f"compressed {packer.call_count} times: once per file, not per file per bucket"
     assert not jsonl.exists()
     assert not (projects / "p" / uuid).exists()
-    for bucket in (client, zai_client):
-        assert f"p/{uuid}/{uuid}.jsonl.xz" in bucket.objects
-        assert f"p/{uuid}/data/tasks.json.xz" in bucket.objects
+    assert client.objects == zai_client.objects and sorted(client.objects) == [f"p/{uuid}/data/tasks.json.xz", f"p/{uuid}/{uuid}.jsonl.xz"]
+    assert lzma.decompress(client.objects[f"p/{uuid}/{uuid}.jsonl.xz"]) == body.encode("utf-8"), "both buckets must hold the transcript's bytes"
 
 
 def test_claude_keeps_a_multi_family_session_when_one_upload_failed(tmp):
@@ -775,13 +763,14 @@ def test_claude_rescans_a_1_5_cache_skip_for_a_msg_id_openrouter_session(tmp):
 
 def test_claude_files_an_openrouter_transcript_under_claude_without_a_store(tmp):
     """The pre-1.5 call shape keeps the pre-1.5 destination — the fallback
-    every family's store shares."""
+    every family's store shares, written once for both families."""
     projects = Path(tmp) / "projects"
     uuid = "oo03-fallback"
-    _write(projects / "p" / f"{uuid}.jsonl", _session_body(_openrouter_entries()))
+    _write(projects / "p" / f"{uuid}.jsonl", _session_body(_openrouter_entries() + _claude_entries()))
+    _write(projects / "p" / uuid / "tasks.json", "{}")
     dest, zai, client, zai_client, _ = _dests()
-    assert _claude_walk(tmp, dest, zai, _cutoff(1)) == (1, 0, 0, 0)
-    assert f"p/{uuid}/{uuid}.jsonl.xz" in client.objects
+    assert _claude_walk(tmp, dest, zai, _cutoff(1)) == (2, 0, 0, 0)
+    assert client.puts == [f"p/{uuid}/{uuid}.jsonl.xz", f"p/{uuid}/data/tasks.json.xz"], "one PutObject per object, however many routes share the store"
     assert zai_client.objects == {}
 
 

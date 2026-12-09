@@ -4,16 +4,16 @@
     1476
   ],
   ".github/workflows/actionlint.yml": [
-    2036,
-    3337
+    1952,
+    3343
   ],
   ".github/workflows/codeql.yml": [
     1417,
     2295
   ],
   ".github/workflows/lint.yml": [
-    605,
-    1689
+    499,
+    1583
   ],
   ".github/workflows/pr-gate.yml": [
     427,
@@ -32,12 +32,12 @@
     6490
   ],
   ".github/workflows/types.yml": [
-    607,
-    1231
+    515,
+    1139
   ],
   "session_archivers/__init__.py": [
-    1550,
-    1574
+    1390,
+    1414
   ],
   "session_archivers/claude.py": [
     5540,
@@ -48,12 +48,12 @@
     12062
   ],
   "session_archivers/kimi.py": [
-    2795,
-    10236
+    2767,
+    11079
   ],
   "session_archivers/provider.py": [
-    3409,
-    4816
+    3408,
+    4904
   ],
   "session_archivers/runtime.py": [
     2417,
@@ -68,8 +68,8 @@
     8545
   ],
   "tests/_util.py": [
-    2282,
-    5548
+    1783,
+    4412
   ],
   "tests/test_archiver_behaviour.py": [
     3778,

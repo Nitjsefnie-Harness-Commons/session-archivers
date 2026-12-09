@@ -1592,7 +1592,7 @@ def test_kimi_user_history_keeps_what_the_next_file_of_its_name_does_not_extend(
         client.fail_puts.clear()
         assert _history_run(client, entry.parent) == (1, 0, 0)
         history = {k: lzma.decompress(v) for k, v in client.objects.items() if k.startswith("user-history/")}
-        assert (history, [k for k in client.puts if k in history]) == ({_HKEY: new, **kept}, [_HKEY, *kept, _HKEY]), new
+        assert (history, [k for k in client.puts if k.startswith("user-history/")]) == ({_HKEY: new, **kept}, [_HKEY, *kept, _HKEY]), new
 
 
 def test_kimi_user_history_uploads_nothing_unread_over_a_key_after_a_held_check(tmp):

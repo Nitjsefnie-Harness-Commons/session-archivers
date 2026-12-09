@@ -239,13 +239,13 @@ The Claude archiver uploads each session under
 directory (where Claude Code keeps subagent transcripts and saved tool
 output) as `<project>/<uuid>/data/<path>`. Any other directory in a project
 directory, such as a `<uuid>/` whose transcript is gone, goes the same way,
-under `<project>/<name>/data/`, when a `*.jsonl` directly in it names a
-known model family; one without is skipped. `<project>` is the name Claude
-Code gives the project directory, derived from the session's working
-directory (`/home/alice/app` becomes `-home-alice-app`), so every key
-carries that path. It skips the `memory/` and `tasks/` directories of a project, a
-session that names no known model family, and everything else under
-`~/.claude`.
+under `<project>/<name>/data/`, when the first `*.jsonl` directly in it, by
+sorted file name, names a known model family; any other is skipped.
+`<project>` is the name Claude Code gives the project directory, derived
+from the session's working directory (`/home/alice/app` becomes
+`-home-alice-app`), so every key carries that path. It skips the `memory/`
+and `tasks/` directories of a project, a session that names no known model
+family, and everything else under `~/.claude`.
 
 The Kimi archiver uploads each Kimi Code session,
 `~/.kimi-code/sessions/wd_<slug>_<hash>/<session-id>/`, under
@@ -270,7 +270,10 @@ above, `<hash>` being the first 12 hex digits of the MD5 of the `cwd` its
 
 The Kimi and Codex archivers also write one `sessions/<hash>/project.json`
 per working directory they can name, `{"path": "<working directory>"}`: the
-full path as Codex or Kimi recorded it, which usually names the user
+path as Codex or Kimi recorded it, or, for a Kimi Code `wd_<slug>_<hash>/`
+that `~/.kimi-code/session_index.jsonl` does not list, the main agent's
+`homedir` in a session's `state.json`, each `\` turned into `/` and its
+`/sessions/.../agents/main` ending cut off. Either usually names the user
 account. Each bucket the machine stores a file in also gets its manifest,
 `manifests/<id>.json` (see above), which lists the key of each file the
 machine stored there, with the file's modification time and size.
@@ -290,9 +293,9 @@ To expire objects, set a rule on the bucket, such as an
 and keep `manifests/` out of it: a run that finds no manifest stores again
 each file it archives that is still on disk. A rule selects objects by
 prefix, so that means one rule per data prefix: `sessions/` and
-`user-history/` in a Kimi or Codex bucket, and in a Claude bucket each
-project directory's name. An object a rule expires while its file is still
-on disk can be uploaded again too.
+`user-history/` in a Kimi bucket, `sessions/` in a Codex one, and in a
+Claude bucket each project directory's name. An object a rule expires while
+its file is still on disk can be uploaded again too.
 
 To erase a session, delete its local copy first, or let the archiver delete
 it once it is past `--days` and verified in the bucket (it never deletes a
@@ -300,8 +303,9 @@ Codex rollout in `archived_sessions/`): while the file is on disk, a later
 run can upload it again. Then delete every object under its prefix in every
 bucket it was filed under: `<project>/<uuid>/` for a Claude session, in the
 bucket of each model family its transcript names;
-`sessions/<hash>/<session-id>/` for a Kimi one; `sessions/<hash>/<session_id>/` for a Codex thread, its
-reverts and subagents included. Deleting by prefix takes every storage form:
+`sessions/<hash>/<session-id>/` for a Kimi one;
+`sessions/<hash>/<session_id>/` for a Codex thread, its reverts and
+subagents included. Deleting by prefix takes every storage form:
 a text file (`.jsonl`, `.txt`, `.json`, `.js`) is stored as `<key>.xz`, a
 file already named `.xz` as it is, and any other as `<key>.xz` when xz makes
 it smaller, else as `<key>`.

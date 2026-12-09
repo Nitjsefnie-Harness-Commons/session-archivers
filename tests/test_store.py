@@ -13,12 +13,12 @@ happened" true without the upload being right, so "a call was made" is never
 the assertion on its own.
 """
 # pylint: disable=protected-access
-# `_upload_verbatim` and friends are private because they are storage forms,
-# not API; testing them through upload_file only would mean guessing which
-# leg ran from the outside.
+# The machine-id tests swap `_PUBLISH` and read `_DRY_RUN_ID`: through the API
+# alone they would be guessing which leg ran.
 # pylint: disable=too-few-public-methods
 # `_Rival` below stands in for `secrets.token_hex`.
 import hashlib
+import io
 import json
 import lzma
 import os
@@ -31,6 +31,7 @@ from unittest import mock
 import _util
 
 _STORE = _util.load_package_module("store")
+_UPLOADS = _util.load_package_module("uploads")
 _SETTINGS = _util.load_package_module("settings")
 _DEPLOYED_IDS = _STORE.MACHINE_ID_SOURCES, _STORE.MACHINE_ID_FILE
 
@@ -341,9 +342,15 @@ def test_holds_recognises_every_storage_form_of_the_current_bytes(tmp):
     text = _write(Path(tmp) / "text.jsonl", "x\n" * 100)
     plain = _write(Path(tmp) / "plain.bin", _incompressible(4096))
     packed = _write(Path(tmp) / "old.jsonl.xz", lzma.compress(b"squeezed"))
+
+    class _Sip(io.FileIO):
+        def read(self, size=-1):
+            assert 0 <= size <= _UPLOADS.CHUNK, f"read({size}) of an uploaded file: past CHUNK, or all of it"
+            return super().read(size)
     for src, key in ((text, "a/text.jsonl"), (plain, "a/plain.bin"), (packed, "a/old.jsonl.xz")):
         assert not dest.holds(src, key), key
-        with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("read whole: an upload must stream its file")):
+        with (mock.patch.object(Path, "read_bytes", side_effect=AssertionError("an upload read its file through read_bytes")),
+              mock.patch.object(_UPLOADS, "open", lambda path, _mode: _Sip(path), create=True)):
             assert dest.upload_file(src, key)
         assert dest.holds(src, key), key
     assert sorted(client.objects) == ["a/old.jsonl.xz", "a/plain.bin", "a/text.jsonl.xz"]
@@ -381,7 +388,8 @@ def test_holds_needs_the_object_and_the_signature_of_the_current_bytes(tmp):
     dest.inventory()
     assert dest.upload_file(text, "a/t.jsonl") and not dest.holds(plain, "a/plain.bin") and dest.upload_file(text, "z.jsonl"), "page 2 refused: uploads count"
     assert (client.pages, client.puts, dest.manifest["a/plain.bin"], said) == (2, ["a/t.jsonl.xz", "z.jsonl.xz"], _sig(plain), [
-        f"  bucket {_BUCKET!r} not listed whole: RuntimeError('list refused: page 2')", *(f"  stale-twin check skipped, bucket not listed whole: {twin}" for twin in ("a/t.jsonl", "z.jsonl"))]), "its cause logged once, a part never read as the whole, an unchecked twin named"
+        f"  bucket {_BUCKET!r} not listed whole: RuntimeError('list refused: page 2')",
+        *(f"  stale-twin check skipped, bucket not listed whole: {twin}" for twin in ("a/t.jsonl", "z.jsonl"))]), "its cause logged once, a part never read as the whole, an unchecked twin named"
     plain.unlink()
     assert not dest.holds(plain, "a/plain.bin"), "vanished"
 
@@ -415,7 +423,7 @@ def test_upload_dir_keys_by_posix_relative_path_and_holds_dir_reads_them(tmp):
 
 # --- compression policy ------------------------------------------------------------
 
-def test_text_is_stored_xz_signed_skipped_unchanged_and_redone_changed(tmp):
+def test_text_is_stored_xz_signed_skipped_unchanged_and_redone_changed_unlike_the_manifest(tmp):
     """Readers lzma-decompress the object (stdlib, no dependency). Its size
     cannot be compared to the file's, so the signature makes the next run
     free. No twin, so no delete: one per upload would double the requests."""
@@ -433,6 +441,9 @@ def test_text_is_stored_xz_signed_skipped_unchanged_and_redone_changed(tmp):
     _write(src, "x\n" * 400)
     assert dest.upload_file(src, "k/wire.jsonl")
     assert lzma.decompress(client.objects["k/wire.jsonl.xz"]) == src.read_bytes()
+    key, manifest = _STORE.manifest_key(), _write(Path(tmp) / "manifest.json", b'{"a": [1, 2]}')
+    assert dest.upload_file(manifest, key) and dest.upload_file(manifest, key), "the manifest signs nothing for itself, so is always written"
+    assert (json.loads(client.objects[key]), key in dest.manifest, client.puts[-2:]) == ({"a": [1, 2]}, False, [key, key]), "and never xz'd: json.loads reads it back"
 
 
 def test_every_write_past_the_listed_page_lists_the_rest_first_never_a_page_more(tmp):
@@ -446,19 +457,6 @@ def test_every_write_past_the_listed_page_lists_the_rest_first_never_a_page_more
         dest.inventory()
         write(dest)
         assert (client.puts, len(dest.whole_inventory()), client.pages) == ([key], 21, 2), key
-
-
-def test_the_manifest_object_is_never_compressed_on_the_upload_path(tmp):
-    """It is read back with json.loads; an xz'd manifest is unreadable.
-    Nor does it record a signature for itself, so it is always written."""
-    dest, client, _ = _store()
-    key = _STORE.manifest_key()
-    src = _write(Path(tmp) / "manifest.json", b'{"a": [1, 2]}')
-    assert dest.upload_file(src, key)
-    assert json.loads(client.objects[key]) == {"a": [1, 2]}
-    assert dest.manifest == {}
-    assert dest.upload_file(src, key)
-    assert client.puts == [key, key]
 
 
 def test_a_dry_run_puts_nothing_and_names_what_a_real_run_stores(tmp):

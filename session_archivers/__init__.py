@@ -5,10 +5,10 @@ Kimi by working directory, Codex in date buckets — so the three walks are
 separate modules rather than one parameterised routine. Each also keeps its
 own destination: R2_BUCKET_CLAUDE, R2_BUCKET_KIMI and R2_BUCKET_CODEX are
 different buckets, and nothing here merges them. The Claude tree is split one
-step further by provider — a session files under the bucket of EVERY model
-family its transcript names, so a session both Claude Code and GLM wrote
-lands in R2_BUCKET_CLAUDE and R2_BUCKET_ZAI alike, and one naming no known
-family is skipped entirely rather than filed somewhere plausible.
+step further by provider (`provider.py`) — a session files under the bucket
+of EVERY model family its transcript names, so a session both Claude Code and
+GLM wrote lands in R2_BUCKET_CLAUDE and R2_BUCKET_ZAI alike, and one naming no
+known family is skipped entirely rather than filed somewhere plausible.
 
 What the three DO share is the way each one is written to — one key layout,
 one compression policy, one per-machine manifest, one single-instance lock —
@@ -19,9 +19,6 @@ so a dashboard reads all three the same way. That half lives here:
   * `uploads.py` — compression, once per file for all its buckets.
   * `runtime.py` — the host. Logging, the lock, the retention predicate, the
                    local scratch sweeps.
-  * `provider.py` — which model families a transcript names: zai (GLM),
-                   local (a local inference server), claude (Anthropic) or
-                   openrouter (OpenRouter's Anthropic-compatible endpoint).
 
 store.py and runtime.py were three identical copies until 1.1.0, as scripts
 copied one file at a time. Installed as one package, the copies bought only

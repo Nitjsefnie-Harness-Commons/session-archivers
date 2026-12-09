@@ -17,8 +17,10 @@ bucket does so through the in-memory `FakeS3` stub in `tests/_util.py`.
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
+pip install --require-hashes -r requirements-test.txt
 pip install .
-python run_tests.py     # every tests/test_*.py in its own subprocess; the exit status is the verdict
+python -m pytest tests/              # every suite in one process
+python -m pytest -n auto tests/      # and across workers, as CI runs both
 ```
 
 CI runs the suites on Linux, Windows and macOS on Python 3.14 and 3.15
@@ -41,10 +43,10 @@ git ls-files '*.py' | xargs pycodestyle
 git ls-files '*.py' | xargs pylint --rcfile=.pylintrc
 pyright
 
-# tests, coverage job: each suite in its own process, then the floor
+# tests, coverage job: each suite file in its own process, then the floor
 pip install --require-hashes -r requirements-test.txt
 for s in tests/test_*.py; do
-  python -m coverage run --parallel-mode --source=session_archivers "$s"
+  python -m coverage run --parallel-mode --source=session_archivers -m pytest "$s"
 done
 python -m coverage combine
 python -m coverage report --precision=1 --fail-under="$(
@@ -90,7 +92,7 @@ python3 .github/scripts/aggregate_gate.py --self-test
   that decided). On a pull request it is also red when freshly fetched `main`
   holds a commit the head lacks that touches `.github/`, `requirements*.txt`,
   `pyproject.toml`, `setup.cfg`, `.pylintrc`, `pyrightconfig.json` or
-  `run_tests.py` or, through `Nitjsefnie-Actions/freshness`, a file a required
+  `tests/conftest.py` or, through `Nitjsefnie-Actions/freshness`, a file a required
   check reads (rebase onto `main`), or when a commit pairs a workflow-name
   scope with a type other than `ci`. The legs test the merge with `main` as
   it stood when the event fired, and a re-run reuses that merge; the
@@ -171,10 +173,9 @@ The weekly CI consistency audit compares this repository with the others. These
 differences are kept, each for the reason named here.
 
 - **Suites without `test-ratchet`.** `Nitjsefnie-Actions/test-ratchet`'s `run`
-  takes `runner: pytest`, `vitest` or `node`, and pytest cannot run these
-  suites (the README's note on the missing speed gate), so `tests` runs
-  `run_tests.py` itself and the coverage floor ratchet is `ratchet_thresholds.py`
-  with `ratchet-push.yml`.
+  takes `runner: pytest`, `vitest` or `node`, and the suites run under pytest,
+  but `tests` still runs `python -m pytest` itself until the action is adopted.
+  The coverage floor ratchet is `ratchet_thresholds.py` with `ratchet-push.yml`.
 - **`release.yml` without a gate-waiting job.** `tag.yml` waits for the gates
   and `ci gate`'s `aggregate` on the commit before it pushes `vX.Y.Z`, so the
   tag a release runs on has already passed them; `release.yml`'s `build` then

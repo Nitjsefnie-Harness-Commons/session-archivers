@@ -10,7 +10,7 @@ import sys
 # shortcut: fixed, so a new root tool config is outside it until added;
 # upgrade: derive it from the workflows (claim's tests/gate_base_freshness.py).
 GATE_PATHS = ('.github/', 'requirements*.txt', 'pyproject.toml', 'setup.cfg',
-              '.pylintrc', 'pyrightconfig.json', 'run_tests.py')
+              '.pylintrc', 'pyrightconfig.json', 'tests/conftest.py')
 MAIN = 'refs/remotes/origin/main'
 
 

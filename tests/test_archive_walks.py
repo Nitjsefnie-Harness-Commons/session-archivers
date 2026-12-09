@@ -1873,7 +1873,3 @@ def test_every_main_exits_quietly_when_another_run_holds_the_lock(tmp):
             assert not logs or "previous run still holds the lock" in out, name
     finally:
         holder.close()
-
-
-if __name__ == "__main__":
-    raise SystemExit(_util.runner(_util.collect(dict(globals()))))

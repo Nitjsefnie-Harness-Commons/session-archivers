@@ -1,6 +1,7 @@
 # Lint / type toolchain, mirroring the house set. Versions pinned so a tool
-# release cannot turn CI red on an unchanged commit. The suites are stdlib
-# only; boto3 is the one runtime dep, declared in pyproject.toml.
+# release cannot turn CI red on an unchanged commit. The test toolchain is
+# requirements-test.txt; boto3 is the one runtime dep, declared in
+# pyproject.toml.
 #
 # Hash-pinned over the FULL tree and installed with --require-hashes, in a
 # pip command of its own: pip refuses a directory requirement such as `.` in

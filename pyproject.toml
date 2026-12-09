@@ -38,3 +38,8 @@ packages = ["session_archivers"]
 [tool.setuptools.dynamic]
 # Single source of truth: the wheel and the package can never disagree.
 version = { attr = "session_archivers.__version__" }
+
+[tool.pytest.ini_options]
+# -rs: a skip's reason shows in the summary, so a skipped test is never silent.
+addopts = "-rs"
+testpaths = ["tests"]

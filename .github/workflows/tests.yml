@@ -46,13 +46,22 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
+      - name: Install the test toolchain
+        run: python -m pip install --require-hashes -r requirements-test.txt
+
       - name: Install the package and its declared dependencies
         run: pip install .
 
-      - name: Run every archiver suite
+      - name: Run every archiver suite in one process
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-        run: python run_tests.py
+        run: python -m pytest tests/
+
+      # Its own step: PowerShell's last command alone sets a step's status.
+      - name: Run every archiver suite across workers
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python -m pytest -n auto tests/
 
   wheel:
     # Proves the published artifact, not just the checkout: an import that
@@ -125,12 +134,11 @@ jobs:
         id: measure
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-        # Each suite in its OWN subprocess with --parallel-mode, then
-        # combined — because that is exactly what run_tests.py does, and
-        # measuring a different execution shape than CI actually runs would
-        # report coverage for a program nobody executes. A failing suite
-        # does not fail this job: tests.yml above owns that verdict, and the
-        # gate below is about how much code was reached.
+        # One pytest process per file, --parallel-mode, then combined: the
+        # per-file verdict lets a failing file still count and every file
+        # failing be refused below. A failing suite does not fail this job:
+        # tests.yml above owns that verdict, and the gate below is about how
+        # much code was reached.
         run: |
           shopt -s nullglob
           suites=(tests/test_*.py)
@@ -141,7 +149,7 @@ jobs:
           failed=0
           for suite in "${suites[@]}"; do
             echo "::group::$suite"
-            if ! python -m coverage run --parallel-mode --source=session_archivers "$suite"; then
+            if ! python -m coverage run --parallel-mode --source=session_archivers -m pytest "$suite"; then
               echo "  (suite did not pass; its coverage still counts)"
               failed=$(( failed + 1 ))
             fi

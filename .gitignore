@@ -42,7 +42,6 @@
 !/requirements-pip-audit.txt
 !/requirements-test.txt
 !/requirements-zizmor.txt
-!/run_tests.py
 !/setup.cfg
 
 # ─── .github/workflows ───
@@ -95,6 +94,7 @@
 # ─── tests ───
 !/tests/
 !/tests/_util.py
+!/tests/conftest.py
 !/tests/test_archive_walks.py
 !/tests/test_archiver_behaviour.py
 !/tests/test_package_contract.py

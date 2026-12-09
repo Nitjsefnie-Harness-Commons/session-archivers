@@ -3,6 +3,14 @@
   "counter": "callgrind Ir",
   "tolerance": 0.01,
   "python": "3.15.2",
-  "environment": {},
-  "workloads": {}
+  "environment": {
+    "valgrind": "3.26.0",
+    "runner": "ubuntu-26.04"
+  },
+  "workloads": {
+    "claude-read": 75142324,
+    "claude-walk": 113183944,
+    "store-inventory": 10270297,
+    "store-upload": 1192441582
+  }
 }

@@ -1428,8 +1428,7 @@ def test_codex_main_uploads_and_succeeds_while_the_db_is_locked(tmp):
 def test_kimi_project_map_reads_kimi_json(tmp):
     kimi_dir = Path(tmp) / "kimi"
     paths = ("/p/one", "/p/Árvíztűrő")
-    _write(kimi_dir / "kimi.json", json.dumps(
-        {"work_dirs": [{"path": p} for p in paths] + [{"no_path": True}]}, ensure_ascii=False))
+    _write(kimi_dir / "kimi.json", json.dumps({"work_dirs": [{"path": p} for p in paths] + [{"no_path": True}]}, ensure_ascii=False))
     with sandbox(_KIMI, KIMI_DIR=kimi_dir):
         mapping = _KIMI.load_project_map()
     assert mapping == {hashlib.md5(p.encode()).hexdigest(): p for p in paths}
@@ -1448,11 +1447,9 @@ def test_kimi_project_map_is_empty_without_or_with_a_corrupt_kimi_json(tmp):
 def test_kimi_code_workdirs_maps_the_bucket_hash_to_the_project(tmp):
     kc = Path(tmp) / "kimi-code"
     lines = [
-        json.dumps({"sessionDir": "/h/.kimi-code/sessions/wd_proj_0123456789ab/ses_1",
-                    "workDir": "/h/proj"}),
+        json.dumps({"sessionDir": "/h/.kimi-code/sessions/wd_proj_0123456789ab/ses_1", "workDir": "/h/proj"}),
         json.dumps({"sessionDir": "/h/.kimi-code/sessions/wd_x_ffffffffffff/ses_2"}),
-        "",
-        "{not json",
+        "", "{not json",
         json.dumps({"sessionDir": "/nowhere/at/all", "workDir": "/h/other"}),
     ]
     _write(kc / "session_index.jsonl", "\n".join(lines) + "\n")
@@ -1485,8 +1482,7 @@ def test_kimi_archives_a_legacy_session_and_its_project_marker(tmp):
     dest, client, _ = _dest()
     assert _legacy_walk(tmp, dest, _cutoff()) == (2, 0, 0)
     assert f"sessions/{phash}/uuid-1/wire.jsonl.xz" in client.objects
-    assert json.loads(client.objects[f"sessions/{phash}/project.json"]) == {
-        "path": "/p/one"}
+    assert json.loads(client.objects[f"sessions/{phash}/project.json"]) == {"path": "/p/one"}
 
 
 def test_kimi_deletes_a_stale_legacy_session_and_prunes_the_hash_dir(tmp):
@@ -1494,8 +1490,7 @@ def test_kimi_deletes_a_stale_legacy_session_and_prunes_the_hash_dir(tmp):
     _write(uuid_dir / "wire.jsonl", '{"a": 1}\n', days_old=10)
     dest, _, said = _dest()
     assert _legacy_walk(tmp, dest, _cutoff()) == (1, 1, 0)
-    assert not uuid_dir.parent.exists()
-    assert not any(_KEPT in line for line in said), said
+    assert not uuid_dir.parent.exists() and not any(_KEPT in line for line in said), said
 
 
 def test_kimi_legacy_dry_run_keeps_the_stale_session(tmp):
@@ -1503,9 +1498,7 @@ def test_kimi_legacy_dry_run_keeps_the_stale_session(tmp):
     _write(uuid_dir / "wire.jsonl", "{}\n", days_old=10)
     dest, client, said = _dest(dry_run=True)
     assert _legacy_walk(tmp, dest, _cutoff()) == (1, 1, 0)
-    assert client.puts == []
-    assert uuid_dir.exists()
-    assert any("DRY rmtree" in line for line in said)
+    assert client.puts == [] and uuid_dir.exists() and any("DRY rmtree" in line for line in said)
 
 
 def test_kimi_counts_a_failed_legacy_marker_upload(tmp):
@@ -1516,8 +1509,7 @@ def test_kimi_counts_a_failed_legacy_marker_upload(tmp):
     dest, client, said = _dest()
     client.fail_puts.add(f"sessions/{phash}/project.json")
     uploaded, _, failed = _legacy_walk(tmp, dest, _cutoff())
-    assert (uploaded, failed) == (1, 1)
-    assert any("marker upload failed" in line for line in said)
+    assert (uploaded, failed) == (1, 1) and any("marker upload failed" in line for line in said)
 
 
 def test_kimi_counts_a_failed_legacy_session_upload_and_keeps_it(tmp):
@@ -1526,8 +1518,7 @@ def test_kimi_counts_a_failed_legacy_session_upload_and_keeps_it(tmp):
     dest, client, said = _dest()
     client.fail_puts.add("sessions/hash1/uuid-1/wire.jsonl.xz")
     assert _legacy_walk(tmp, dest, _cutoff()) == (0, 0, 1)
-    assert uuid_dir.exists()
-    assert any("uuid_dir" in line for line in said)
+    assert uuid_dir.exists() and any("uuid_dir" in line for line in said)
 
 
 def test_kimi_legacy_keeps_a_session_whose_same_size_copy_was_not_replaced(tmp):
@@ -1540,18 +1531,15 @@ def test_kimi_legacy_keeps_a_session_whose_same_size_copy_was_not_replaced(tmp):
     client.objects = {"sessions/hash1/uuid-1/blob.bin": b"OLD!"}
     dest.inventory()
     assert _legacy_walk(tmp, dest, _cutoff()) == (1, 0, 0)
-    assert dest.skipped == ["sessions/hash1/uuid-1/blob.bin"]
-    assert "sessions/hash1/uuid-1/wire.jsonl.xz" in client.objects
-    assert client.objects["sessions/hash1/uuid-1/blob.bin"] == b"OLD!"
-    assert uuid_dir.exists() and blob.read_bytes() == b"NEW!"
+    assert dest.skipped == ["sessions/hash1/uuid-1/blob.bin"] and "sessions/hash1/uuid-1/wire.jsonl.xz" in client.objects
+    assert client.objects["sessions/hash1/uuid-1/blob.bin"] == b"OLD!" and uuid_dir.exists() and blob.read_bytes() == b"NEW!"
     assert any(_KEPT in line and str(uuid_dir) in line for line in said), said
 
 
 def test_kimi_walks_on_a_machine_without_their_dirs(tmp):
     dest, _, _ = _dest()
     absent = Path(tmp) / "absent"
-    assert _legacy_walk(absent, dest, 0) == (0, 0, 0)
-    assert _kc_walk(absent, dest, 0) == (0, 0, 0)
+    assert _legacy_walk(absent, dest, 0) == _kc_walk(absent, dest, 0) == (0, 0, 0)
     with sandbox(_KIMI, USER_HISTORY_DIR=absent):
         assert _KIMI.archive_user_history(dest, 0) == (0, 0, 0)
 
@@ -1655,10 +1643,8 @@ def _kimi_code_session(kc, bucket, session, workdir=None):
 
 _KC_KEYS = (  # (kind, key, the marker its failed upload logs)
     ("main wire", "sessions/0123456789ab/ses_1/wire.jsonl.xz", "main_wire"),
-    ("subagent wire",
-     "sessions/0123456789ab/ses_1/subagents/agent-1/wire.jsonl.xz", "subagent_wire"),
-    ("blob", "sessions/0123456789ab/ses_1/subagents/agent-1/blobs/s/shot.json.xz",
-     "blobs="),
+    ("subagent wire", "sessions/0123456789ab/ses_1/subagents/agent-1/wire.jsonl.xz", "subagent_wire"),
+    ("blob", "sessions/0123456789ab/ses_1/subagents/agent-1/blobs/s/shot.json.xz", "blobs="),
     ("state", "sessions/0123456789ab/ses_1/state.json.xz", "state="),
     ("plan", "sessions/0123456789ab/ses_1/agents/main/plans/p1.md", "file="),
     ("task log", "sessions/0123456789ab/ses_1/tasks/t1/output.log", "file="),
@@ -1683,30 +1669,24 @@ def test_kimi_code_sessions_map_onto_the_legacy_key_layout(tmp):
     _kimi_code_session(kc, "wd_proj_0123456789ab", "ses_1", workdir="/h/proj")
     dest, client, _ = _dest()
     assert _kc_walk(kc, dest, _cutoff()) == (len(_KC_KEYS) + 1, 0, 0)
-    assert sorted(client.objects) == sorted(
-        ["sessions/0123456789ab/project.json", *(key for _, key, _ in _KC_KEYS)])
-    assert json.loads(client.objects["sessions/0123456789ab/project.json"]) == {
-        "path": "/h/proj"}
+    assert sorted(client.objects) == sorted(["sessions/0123456789ab/project.json", *(key for _, key, _ in _KC_KEYS)])
+    assert json.loads(client.objects["sessions/0123456789ab/project.json"]) == {"path": "/h/proj"}
 
 
 def test_kimi_code_marker_prefers_the_session_index(tmp):
     kc = Path(tmp) / "kimi-code"
     _kimi_code_session(kc, "wd_proj_0123456789ab", "ses_1", workdir="/from/state")
-    _write(kc / "session_index.jsonl", json.dumps({
-        "sessionDir": "/h/.kimi-code/sessions/wd_proj_0123456789ab/ses_1",
-        "workDir": "/from/index"}) + "\n")
+    _write(kc / "session_index.jsonl", json.dumps({"sessionDir": "/h/.kimi-code/sessions/wd_proj_0123456789ab/ses_1", "workDir": "/from/index"}) + "\n")
     dest, client, _ = _dest()
     _kc_walk(kc, dest, _cutoff())
-    assert json.loads(client.objects["sessions/0123456789ab/project.json"]) == {
-        "path": "/from/index"}
+    assert json.loads(client.objects["sessions/0123456789ab/project.json"]) == {"path": "/from/index"}
 
 
 def test_kimi_code_skips_a_bucket_with_no_hash_suffix(tmp):
     kc = Path(tmp) / "kimi-code"
     _kimi_code_session(kc, "wd_not_a_hash", "ses_1")
     dest, client, _ = _dest()
-    assert _kc_walk(kc, dest, _cutoff()) == (0, 0, 0)
-    assert client.objects == {}
+    assert _kc_walk(kc, dest, _cutoff()) == (0, 0, 0) and client.objects == {}
 
 
 def test_kimi_ignores_loose_files_where_directories_should_be(tmp):
@@ -1718,10 +1698,8 @@ def test_kimi_ignores_loose_files_where_directories_should_be(tmp):
     _write(kc / "sessions" / "stray.txt", "x")
     _write(kc / "sessions" / "wd_p_0123456789ab" / "stray.txt", "x")
     dest, client, _ = _dest()
-    with sandbox(_KIMI, KIMI_DIR=kimi_dir, SESSIONS_DIR=sessions,
-                 KIMI_CODE_DIR=kc, KC_SESSIONS_DIR=kc / "sessions"):
-        assert _KIMI.archive_sessions(dest, _cutoff(1)) == (0, 0, 0)
-        assert _KIMI.archive_kimi_code_sessions(dest, _cutoff(1)) == (0, 0, 0)
+    with sandbox(_KIMI, KIMI_DIR=kimi_dir, SESSIONS_DIR=sessions, KIMI_CODE_DIR=kc, KC_SESSIONS_DIR=kc / "sessions"):
+        assert _KIMI.archive_sessions(dest, _cutoff(1)) == _KIMI.archive_kimi_code_sessions(dest, _cutoff(1)) == (0, 0, 0)
     assert client.objects == {}
 
 
@@ -1745,9 +1723,7 @@ def test_kimi_code_dry_run_keeps_the_session(tmp):
     sess = _old_kimi_code_session(kc)
     dest, client, said = _dest(dry_run=True)
     assert _kc_walk(kc, dest, _cutoff()) == (len(_KC_KEYS), 1, 0)
-    assert client.puts == []
-    assert sess.exists()
-    assert any("DRY rmtree" in line for line in said)
+    assert client.puts == [] and sess.exists() and any("DRY rmtree" in line for line in said)
 
 
 def test_kimi_code_counts_a_failed_marker_upload(tmp):
@@ -1756,8 +1732,7 @@ def test_kimi_code_counts_a_failed_marker_upload(tmp):
     dest, client, said = _dest()
     client.fail_puts.add("sessions/0123456789ab/project.json")
     uploaded, _, failed = _kc_walk(kc, dest, _cutoff(1))
-    assert (uploaded, failed) == (len(_KC_KEYS), 1)
-    assert any("marker upload failed" in line for line in said)
+    assert (uploaded, failed) == (len(_KC_KEYS), 1) and any("marker upload failed" in line for line in said)
 
 
 def test_kimi_code_keeps_a_stale_session_whose_upload_failed(tmp):
@@ -1796,11 +1771,9 @@ def test_kimi_code_keeps_a_session_when_only_one_of_two_blobs_is_held(tmp):
     other = _write(sess / "agents" / "agent-1" / "blobs" / "other.json", "{}")
     dest, client, said = _skipping_dest("blobs/other.json")
     assert _kc_walk(kc, dest, _cutoff()) == (len(_KC_KEYS), 0, 0)
-    assert dest.skipped == ["sessions/0123456789ab/ses_1/subagents/agent-1/"
-                            "blobs/other.json"]
+    assert dest.skipped == ["sessions/0123456789ab/ses_1/subagents/agent-1/blobs/other.json"]
     assert any(key.endswith("blobs/s/shot.json.xz") for key in client.objects)
-    assert sess.exists() and other.exists()
-    assert any(_KEPT in line for line in said), said
+    assert sess.exists() and other.exists() and any(_KEPT in line for line in said), said
 
 
 def test_kimi_code_never_uploads_or_deletes_a_wire_no_leg_archives(tmp):
@@ -1821,9 +1794,7 @@ def test_kimi_cleanup_sweeps_logs_and_telemetry(tmp):
     stale_tel = _write(root / "telemetry" / "old.jsonl", "x", days_old=10)
     with sandbox(_KIMI, LOGS_DIR=root / "logs", TELEMETRY_DIR=root / "telemetry"):
         _KIMI.cleanup_local(_cutoff(), False, print)
-    assert not stale_log.exists()
-    assert fresh_log.exists()
-    assert not stale_tel.exists()
+    assert (stale_log.exists(), fresh_log.exists(), stale_tel.exists()) == (False, True, False)
 
 
 def _kimi_main_dirs(tmp, kimi_dir, kc):
@@ -1845,12 +1816,9 @@ def test_kimi_main_archives_all_three_sources(tmp):
     _write(kimi_dir / "user-history" / "hash1.jsonl", '{"q": 1}\n')
     _kimi_code_session(kc, "wd_p_0123456789ab", "ses_1")
     client = _util.FakeS3(_BUCKET)
-    code, out = _run_main(_KIMI, tmp, ["archive-kimi-sessions", "--days", "3"],
-                          client, **_kimi_main_dirs(tmp, kimi_dir, kc))
-    assert code == 0
-    assert "sessions/hash1/uuid-1/wire.jsonl.xz" in client.objects
-    assert "user-history/hash1.jsonl.xz" in client.objects
-    assert "sessions/0123456789ab/ses_1/wire.jsonl.xz" in client.objects
+    code, out = _run_main(_KIMI, tmp, ["archive-kimi-sessions", "--days", "3"], client, **_kimi_main_dirs(tmp, kimi_dir, kc))
+    assert code == 0 and "sessions/hash1/uuid-1/wire.jsonl.xz" in client.objects
+    assert "user-history/hash1.jsonl.xz" in client.objects and "sessions/0123456789ab/ses_1/wire.jsonl.xz" in client.objects
     assert _STORE.manifest_key() in client.objects
     assert f"manifest {_STORE.manifest_key()}: 0 known stored objects" in out
     assert "done — uploaded=9 deleted=0 failures=0" in out
@@ -1864,8 +1832,7 @@ def test_kimi_main_fails_the_run_on_a_failed_upload_not_a_manifest_save(tmp):
         _write(home / "kimi" / "user-history" / "hash1.jsonl", "{}\n")
         client = _util.FakeS3(_BUCKET)
         client.fail_puts.add(refused)
-        run = _run_main(_KIMI, home, ["archive-kimi-sessions"], client,
-                        **_kimi_main_dirs(home, home / "kimi", home / "absent-kc"))
+        run = _run_main(_KIMI, home, ["archive-kimi-sessions"], client, **_kimi_main_dirs(home, home / "kimi", home / "absent-kc"))
         assert run[0] == code and said in run[1], (refused, run)
         assert ("user-history/hash1.jsonl.xz" in client.objects) == (code == 0), refused
 
@@ -1876,8 +1843,7 @@ def test_kimi_main_dry_run_writes_nothing_to_the_bucket(tmp):
     _write(kimi_dir / "user-history" / "hash1.jsonl", "{}\n")
     client = _util.FakeS3(_BUCKET)
     client.objects[_LEGACY] = b"{}"
-    code, out = _run_main(_KIMI, tmp, ["archive-kimi-sessions", "--dry-run"],
-                          client, **_kimi_main_dirs(tmp, kimi_dir, kc))
+    code, out = _run_main(_KIMI, tmp, ["archive-kimi-sessions", "--dry-run"], client, **_kimi_main_dirs(tmp, kimi_dir, kc))
     assert code == 0
     assert (client.puts, client.deletes) == ([], []) and not (Path(tmp) / "machine-id").exists()
     assert "DRY upload" in out

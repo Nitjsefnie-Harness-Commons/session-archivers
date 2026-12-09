@@ -141,10 +141,9 @@ def _zstd():
     return compression.zstd
 
 
-def _rollout_bytes(path):
+def _open_rollout(path):
     '''The JSONL a rollout holds: a .zst one inflated.'''
-    data = path.read_bytes()
-    return _zstd().decompress(data) if path.name.endswith('.zst') else data
+    return _zstd().open(path, 'rb') if path.name.endswith('.zst') else open(path, 'rb')
 
 
 def read_session_meta(path):
@@ -440,7 +439,7 @@ def archive_rollouts(dest, cutoff):
     for key, ranked in by_key.items():
         path = max(ranked)[2]
         try:
-            if dest.upload_file(path, key, read=_rollout_bytes):
+            if dest.upload_file(path, key, opener=_open_rollout):
                 tally['uploaded'] += 1
         except Exception as e:  # pylint: disable=broad-except
             dest.log(f'upload failed: {path} err={e}')

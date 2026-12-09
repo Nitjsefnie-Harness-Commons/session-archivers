@@ -39,7 +39,6 @@ same way:
 import contextlib
 import hashlib
 import json
-import lzma
 import os
 import secrets
 import socket
@@ -52,7 +51,8 @@ import boto3
 from botocore.config import Config
 
 from .settings import required, setting
-from .uploads import MANIFEST_PREFIX, XZ_PRESET, _dir_keys, _signature, is_text
+from .uploads import (MANIFEST_PREFIX, SPOOL, _dir_keys, _signature, compress,
+                      is_text, open_binary)
 
 MACHINE_ID_SOURCES = (Path('/etc/machine-id'), Path('/var/lib/dbus/machine-id'))
 """Where an OS keeps its own random per-install id, if it keeps one."""
@@ -267,12 +267,14 @@ class Store:
                 self.remote[key] = head['ContentLength']
         return self.remote.get(key)
 
-    def _put(self, key, body):
+    def _put(self, key, body, size=None):
+        '''One PutObject of bytes or a binary file of `size` bytes, never a
+        multipart upload, which would bill three requests or more.'''
         # A key past the last listed would add a page the whole listing pays.
         if self._truncated and key > self._last:
             self.whole_inventory()
         self.client.put_object(Bucket=self.bucket, Key=key, Body=body)
-        self.remote[key] = len(body)
+        self.remote[key] = len(body) if size is None else size
 
     def load_manifest(self):
         '''Fetch this machine's manifest. Absent (first run) or unreadable →
@@ -351,13 +353,16 @@ class Store:
 
     # --- uploads -------------------------------------------------------------
 
-    def upload_file(self, local_path, key, read=Path.read_bytes):
+    def upload_file(self, local_path, key, opener=open_binary):
         '''Upload `local_path` under `key`. True when an upload happened.
 
         Skips while a stored form carries this file's signature, never on
         size alone. The stale twin is deleted whenever the chosen form flips.
-        Where it chooses the form, it stores `read(local_path)`, so a file
-        kept compressed on disk is stored as what it inflates to.
+        Where it chooses the form, it stores what the binary file
+        `opener(local_path)` reads, so a file kept compressed on disk is
+        stored as what it inflates to. It is compressed as it streams, into
+        a temporary file past SPOOL bytes, so memory stays bounded whatever
+        the file's size.
         '''
         try:
             st = local_path.stat()
@@ -378,12 +383,12 @@ class Store:
             return True
 
         xz_key = key + '.xz'
-        data = read(local_path)
-        comp = lzma.compress(data, preset=XZ_PRESET)
-        if is_text(key) or len(comp) < len(data):
-            self._store_compressed(key, xz_key, comp, sig)
-        else:
-            self._store_plain(key, xz_key, data, sig)
+        with opener(local_path) as src, tempfile.SpooledTemporaryFile(SPOOL) as comp:
+            size = compress(src, comp)
+            if is_text(key) or comp.tell() < size:
+                self._store_form(xz_key, comp, comp.tell(), sig, key)
+            else:
+                self._store_form(key, src, size, sig, xz_key)
         return True
 
     def _preview(self, key, size):
@@ -433,20 +438,19 @@ class Store:
             self.log(f'  DRY upload {key} ({st.st_size:,} B)')
             self._planned.add(key)
             return True
-        self._put(key, local_path.read_bytes())
-        if sig is not None:
-            self.manifest[key] = sig
+        with open_binary(local_path) as body:
+            self._store_form(key, body, st.st_size, sig)
         return True
 
-    def _store_compressed(self, key, xz_key, comp, sig):
-        self._put(xz_key, comp)
-        self.manifest[xz_key] = sig
-        self._drop_stale_twin(key)
-
-    def _store_plain(self, key, xz_key, data, sig):
-        self._put(key, data)
-        self.manifest[key] = sig
-        self._drop_stale_twin(xz_key)
+    def _store_form(self, key, body, size, sig, twin=None):
+        '''Put the binary file `body`, from its start, as `key`; sign it with
+        `sig` unless that is None, and drop `twin`, the other form, if given.'''
+        body.seek(0)
+        self._put(key, body, size)
+        if sig is not None:
+            self.manifest[key] = sig
+        if twin is not None:
+            self._drop_stale_twin(twin)
 
     def _drop_stale_twin(self, key):
         '''Delete the other storage form, if the bucket has one.

@@ -26,6 +26,7 @@ import socket
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
 import _util
 
@@ -337,7 +338,8 @@ def test_holds_recognises_every_storage_form_of_the_current_bytes(tmp):
     packed = _write(Path(tmp) / "old.jsonl.xz", lzma.compress(b"squeezed"))
     for src, key in ((text, "a/text.jsonl"), (plain, "a/plain.bin"), (packed, "a/old.jsonl.xz")):
         assert not dest.holds(src, key), key
-        assert dest.upload_file(src, key)
+        with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("read whole: an upload must stream its file")):
+            assert dest.upload_file(src, key)
         assert dest.holds(src, key), key
     assert sorted(client.objects) == ["a/old.jsonl.xz", "a/plain.bin", "a/text.jsonl.xz"]
     client.fail_puts.add("a/failed.bin")
@@ -459,17 +461,8 @@ def test_a_dry_run_puts_nothing_and_names_what_a_real_run_stores(tmp):
     root = Path(tmp) / "data"
     _write(root / "blob.bin", _incompressible(4096))
     packed = _write(root / "old.jsonl.xz", lzma.compress(b"x"))
-    original = _STORE.lzma.compress
-
-    def _refuse(*_a, **_kw):
-        raise AssertionError("a dry run compressed its input")
-
-    _STORE.lzma.compress = _refuse
-    try:
-        assert dest.upload_file(text, "k/wire.jsonl")
-        assert dest.upload_dir(root, "p") == 2
-    finally:
-        _STORE.lzma.compress = original
+    with mock.patch.object(lzma, "LZMACompressor", side_effect=AssertionError("a dry run compressed its input")):
+        assert dest.upload_file(text, "k/wire.jsonl") and dest.upload_dir(root, "p") == 2
     assert dest.upload_bytes(b"12345", "k")
     dest.save_manifest()
     assert (client.puts, client.deletes, dest.manifest) == ([], [], {})

@@ -36,17 +36,16 @@ in two of.
 
 Not on PyPI. Every release publishes the wheel with a `SHA256SUMS` file beside
 it, and checking against it is the point: fetching "the newest release" is
-otherwise a promise about a URL, not about the artifact CI built.
+otherwise a promise about a URL, not about the artifact CI built. Run these
+in an empty directory: with no tag, `gh release download` fetches the latest
+release, and then needs `--pattern`; in an empty directory the wheel pattern
+matches only the wheel it fetched.
 
 ```sh
 gh release download --repo Nitjsefnie-Harness-Commons/session-archivers --pattern '*'
 sha256sum -c SHA256SUMS
 pip install ./session_archivers-*-py3-none-any.whl
 ```
-
-Run it in an empty directory. With no tag, `gh release download` fetches
-the latest release, and then needs `--pattern`; in an empty directory the
-wheel pattern matches only the wheel it fetched.
 
 The `release` workflow also attests each wheel's build provenance, binding
 it to the tagged commit and to the workflow run that built it (v1.7.0 and
@@ -71,8 +70,8 @@ It still takes the archiver's lock, creating the lock file if it is missing,
 and appends to its log as a real run does; it writes neither the Claude
 provider memo nor the machine-id file, and the Codex thread-history prune
 only counts the rows it would delete. It needs the R2 credentials, and reads
-each bucket: it lists it, fetches this machine's manifest and may send a
-HEAD request for a single key. Without the credentials it exits 1 naming the
+each bucket: it lists it, fetches this machine's manifest and may send HEAD
+requests for single keys. Without the credentials it exits 1 naming the
 missing key; by then the Claude and Kimi archivers have created their lock
 file and log and logged their local sweep (below), the Codex one its lock
 file only.
@@ -240,10 +239,11 @@ The Claude archiver uploads each session under
 directory (where Claude Code keeps subagent transcripts and saved tool
 output) as `<project>/<uuid>/data/<path>`. Any other directory in a project
 directory, such as a `<uuid>/` whose transcript is gone, goes the same way,
-under `<project>/<name>/data/`. `<project>` is the name Claude Code gives the
-project directory, derived from the session's working directory
-(`/home/alice/app` becomes `-home-alice-app`), so every key carries that
-path. It skips the `memory/` and `tasks/` directories of a project, a
+under `<project>/<name>/data/`, when a `*.jsonl` directly in it names a
+known model family; one without is skipped. `<project>` is the name Claude
+Code gives the project directory, derived from the session's working
+directory (`/home/alice/app` becomes `-home-alice-app`), so every key
+carries that path. It skips the `memory/` and `tasks/` directories of a project, a
 session that names no known model family, and everything else under
 `~/.claude`.
 
@@ -251,8 +251,9 @@ The Kimi archiver uploads each Kimi Code session,
 `~/.kimi-code/sessions/wd_<slug>_<hash>/<session-id>/`, under
 `sessions/<hash>/<session-id>/`: the main agent's `agents/main/wire.jsonl`
 as `wire.jsonl`, each subagent's `agents/<agent>/wire.jsonl` and `blobs/`
-under `subagents/<agent>/`, and every other file in the session directory,
-`state.json` among them, under its own relative path. A `wire.jsonl` or
+under `subagents/<agent>/`, and every other file in the session directory
+under its own relative path, `state.json` among them (it holds a path the
+archiver reads the working directory out of). A `wire.jsonl` or
 `wire.jsonl.xz` anywhere else in the session is not uploaded, and keeps the
 session on disk. From the legacy `~/.kimi/sessions/<hash>/<uuid>/` it
 uploads every file, under `sessions/<hash>/<uuid>/`. It also uploads
@@ -268,37 +269,48 @@ above, `<hash>` being the first 12 hex digits of the MD5 of the `cwd` its
 `session_id` and a `cwd`, and uploads nothing else under `~/.codex`.
 
 The Kimi and Codex archivers also write one `sessions/<hash>/project.json`
-per working directory they can name, `{"path": "<working directory>"}`.
-Every bucket holds this machine's manifest, `manifests/<id>.json`, which
-lists the key of each file the machine stored there, with the file's
-modification time and size.
+per working directory they can name, `{"path": "<working directory>"}`: the
+full path as Codex or Kimi recorded it, which usually names the user
+account. Each bucket the machine stores a file in also gets its manifest,
+`manifests/<id>.json` (see above), which lists the key of each file the
+machine stored there, with the file's modification time and size.
 
 ## Retention and erasure
 
-The archivers set no expiry: an object stays in its bucket until someone
-deletes it. Set one on the bucket, such as an
+The archivers set no expiry: a stored file's object stays in its bucket
+until someone deletes it or the archiver replaces it with a newer upload of
+a file of the same name. That includes the Kimi CLI prompt history: once the
+archiver has deleted a stale `~/.kimi/user-history/<md5>.jsonl`, the next
+file Kimi CLI starts under that name is stored over
+`user-history/<md5>.jsonl.xz`, so that object holds only the prompts of the
+file last uploaded under that name.
+
+To expire objects, set a rule on the bucket, such as an
 [R2 object lifecycle rule](https://developers.cloudflare.com/r2/buckets/object-lifecycles/),
-and leave `manifests/` out of it: a run that finds no manifest stores again
-each file it archives that is still on disk. An object a rule expires while
-its file is still on disk can be uploaded again too.
+and keep `manifests/` out of it: a run that finds no manifest stores again
+each file it archives that is still on disk. A rule selects objects by
+prefix, so that means one rule per data prefix: `sessions/` and
+`user-history/` in a Kimi or Codex bucket, and in a Claude bucket each
+project directory's name. An object a rule expires while its file is still
+on disk can be uploaded again too.
 
 To erase a session, delete its local copy first, or let the archiver delete
 it once it is past `--days` and verified in the bucket (it never deletes a
 Codex rollout in `archived_sessions/`): while the file is on disk, a later
-run can upload it again. Then delete every object under its prefix in every bucket
-it was filed under: `<project>/<uuid>/` for a Claude session, in the bucket
-of each model family its transcript names; `sessions/<hash>/<session-id>/`
-for a Kimi one; `sessions/<hash>/<session_id>/` for a Codex thread, its
+run can upload it again. Then delete every object under its prefix in every
+bucket it was filed under: `<project>/<uuid>/` for a Claude session, in the
+bucket of each model family its transcript names;
+`sessions/<hash>/<session-id>/` for a Kimi one; `sessions/<hash>/<session_id>/` for a Codex thread, its
 reverts and subagents included. Deleting by prefix takes every storage form:
 a text file (`.jsonl`, `.txt`, `.json`, `.js`) is stored as `<key>.xz`, a
 file already named `.xz` as it is, and any other as `<key>.xz` when xz makes
 it smaller, else as `<key>`.
 
-A Kimi session's prompts are also in its working directory's
-`user-history/<md5>.jsonl.xz`, beside those of every other session there,
-with nothing naming the session: remove them from the local
-`~/.kimi/user-history/<md5>.jsonl`, whose new contents the next run stores
-in its place, or, once that file is gone, delete the object.
+A Kimi CLI session's prompts can also be in its working directory's
+`user-history/<md5>.jsonl.xz`, among the other prompts of the file last
+uploaded under that name, with nothing naming the session: remove them from
+the local `~/.kimi/user-history/<md5>.jsonl`, whose new contents the next
+run stores in its place, or, once that file is gone, delete the object.
 
 The `project.json` marker names the working directory, not the session, and
 the machine's manifest keeps listing the erased keys: no run removes the

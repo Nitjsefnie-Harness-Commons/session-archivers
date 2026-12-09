@@ -422,7 +422,10 @@ class Store:
         bytes are no longer the file's.
         '''
         self.manifest.pop(key, None)
-        if key in (self.whole_inventory() or ()):
+        remote = self.whole_inventory()
+        if remote is None:
+            self.log(f'  stale-twin check skipped, bucket not listed whole: {key}')
+        elif key in remote:
             self._delete(key, 'stale-twin')
 
     def _delete(self, key, what):

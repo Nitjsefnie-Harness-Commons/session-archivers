@@ -376,7 +376,7 @@ def test_holds_needs_the_object_and_the_signature_of_the_current_bytes(tmp):
     dest.inventory()
     assert dest.upload_file(text, "a/t.jsonl") and not dest.holds(plain, "a/plain.bin") and dest.upload_file(text, "z.jsonl"), "page 2 refused: uploads count"
     assert (client.pages, client.puts, dest.manifest["a/plain.bin"], said) == (2, ["a/t.jsonl.xz", "z.jsonl.xz"], _sig(plain), [
-        f"  bucket {_BUCKET!r} not listed whole: RuntimeError('list refused: page 2')"]), "its cause logged once, a part never read as the whole"
+        f"  bucket {_BUCKET!r} not listed whole: RuntimeError('list refused: page 2')", *(f"  stale-twin check skipped, bucket not listed whole: {twin}" for twin in ("a/t.jsonl", "z.jsonl"))]), "its cause logged once, a part never read as the whole, an unchecked twin named"
     plain.unlink()
     assert not dest.holds(plain, "a/plain.bin"), "vanished"
 

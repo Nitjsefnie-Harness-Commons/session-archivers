@@ -1,10 +1,9 @@
-"""The named workloads perf_gate.py counts under callgrind.
+"""The workloads perf_gate.py counts under callgrind.
 
---list prints their names. NAME --repeat K builds what NAME needs once, then
-runs it K times, each in a fresh directory, so --repeat 0 is the start-up and
-fixture cost the gate subtracts. Fixtures are generated from a fixed seed, the
-bucket is the in-memory one below, and each run raises when it did not do its
-work. The stub is this file's own, so a test-helper change never moves a count.
+--list names them; NAME --repeat K builds NAME's seeded fixtures once, then
+runs it K times, each in a fresh directory, so --repeat 0 is what the gate
+subtracts. Each run raises when it did not do its work. The bucket stub is
+this file's own: a test-helper change never moves a count.
 """
 import argparse
 import importlib
@@ -24,8 +23,6 @@ WORDS = ('archive', 'bucket', 'session', 'transcript', 'manifest', 'upload', 'wa
 
 
 class _Listing:  # pylint: disable=too-few-public-methods
-    """A list_objects_v2 paginator over a `_Bucket`, PAGE keys a page."""
-
     def __init__(self, bucket):
         self._bucket = bucket
 
@@ -109,7 +106,6 @@ def claude_walk(shared):
 
 
 def store_upload(shared):
-    """One Store.upload_file of a transcript through the streamed xz path."""
     store = _package('store')
     source = shared / 'session.jsonl'
     source.write_bytes(_transcript(random.Random(2), 256 * 1024, ['claude-opus-4-1']))
@@ -127,7 +123,6 @@ def store_upload(shared):
 
 
 def store_inventory(_shared):
-    """Store.inventory plus whole_inventory over a three-page listing."""
     store = _package('store')
     client = _Bucket('claude')
     client.objects = {f'-perf-project-{i // 100:02d}/session-{i:04d}/session-{i:04d}.jsonl.xz': b'x' * (i % 97) for i in range(3000)}
@@ -142,7 +137,7 @@ def store_inventory(_shared):
 
 
 def claude_read(shared):
-    """The read _classify gives a transcript whose size changed since its cached scan."""
+    """_classify's read of a transcript whose size changed since its cached scan."""
     claude = _package('claude')
     source = shared / 'session.jsonl'
     models = ['claude-opus-4-1', 'claude-opus-4-1', 'glm-4.6', 'z-ai/glm-4.6', 'mystery-model-1', '<synthetic>']

@@ -226,7 +226,7 @@ def writer_lock_held(thread_id):
         return False
     import fcntl  # pylint: disable=import-outside-toplevel
     try:
-        fh = open(WRITER_LOCKS_DIR / f'{thread_id}.lock', 'rb')  # pylint: disable=consider-using-with
+        fh = open(WRITER_LOCKS_DIR / f'{thread_id}.lock', 'rb')
     except FileNotFoundError:
         return False
     except OSError:
@@ -352,7 +352,7 @@ def _upload_markers(dest, projects):
         try:
             if dest.upload_bytes(body, key):
                 uploaded += 1
-        except Exception as e:  # pylint: disable=broad-except
+        except Exception as e:
             dest.log(f'marker upload failed: hash={phash} err={e}')
             failed += 1
     return uploaded, failed
@@ -403,7 +403,7 @@ def _log_kept_shared(dest, paths, cutoff):
             dest.log(f'  kept, another rollout of its thread is on disk ({other}): {path}')
 
 
-def archive_rollouts(dest, cutoff):
+def archive_rollouts(dest, cutoff):  # pylint: disable=too-many-locals
     '''Upload the newest rollout of every key, then delete each sessions/ one
     past the retention gate that is its key's only rollout, a thread whole.'''
     tally = Counter()
@@ -415,7 +415,7 @@ def archive_rollouts(dest, cutoff):
             meta = read_session_meta(path)
             key = rollout_key(path, meta)
             mtime = path.stat().st_mtime_ns if key else 0
-        except Exception as e:  # pylint: disable=broad-except
+        except Exception as e:
             # A head that cannot be read, such as a .zst that will not
             # inflate: kept, and the run fails.
             dest.log(f'unreadable: {path} err={e}')
@@ -437,7 +437,7 @@ def archive_rollouts(dest, cutoff):
         try:
             if dest.upload_file(path, key, opener=_open_rollout):
                 tally['uploaded'] += 1
-        except Exception as e:  # pylint: disable=broad-except
+        except Exception as e:
             dest.log(f'upload failed: {path} err={e}')
             tally['failed'] += 1
             continue
@@ -480,7 +480,7 @@ def main():
         uploaded, deleted, failed, skipped = archive_rollouts(dest, cutoff)
         try:
             dest.save_manifest()  # a dry run's only logs what it would do
-        except Exception as e:  # pylint: disable=broad-except
+        except Exception as e:
             log(f'manifest save failed: {type(e).__name__}: {e}')
         log(f'done: uploaded={uploaded} deleted={deleted} '
             f'failed={failed} skipped={skipped}')

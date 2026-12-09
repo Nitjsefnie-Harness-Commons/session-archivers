@@ -222,7 +222,7 @@ def cleanup_local(cutoff, dry_run, log):
     runtime.sweep_files(TELEMETRY_DIR, cutoff, dry_run, log)
 
 
-def archive_projects(dest, zai_dest, cutoff, local_dest=None,
+def archive_projects(dest, zai_dest, cutoff, local_dest=None,  # pylint: disable=too-many-locals,too-many-branches,too-many-statements
                      openrouter_dest=None, unreachable=()):
     '''Upload every project, delete what is past the retention gate.
 
@@ -348,7 +348,7 @@ def archive_projects(dest, zai_dest, cutoff, local_dest=None,
     return n_uploaded, n_deleted, n_failed, n_skipped
 
 
-def main():
+def main():  # pylint: disable=too-many-locals
     runtime.reconfigure_streams()
     ap = argparse.ArgumentParser(
         description=(__doc__ or '').split('\n\n', maxsplit=1)[0])
@@ -382,7 +382,7 @@ def main():
             try:
                 log(f'first inventory page: {len(each.inventory()):,} '
                     f'objects in bucket {each.bucket!r}')
-            except Exception as e:  # pylint: disable=broad-except
+            except Exception as e:
                 log(f'bucket {each.bucket!r} unreachable: '
                     f'{type(e).__name__}: {e}')
                 unreachable.add(each)
@@ -397,7 +397,7 @@ def main():
         for each in (s for s in stores if s not in unreachable):
             try:
                 each.save_manifest()  # a dry run's only logs what it would do
-            except Exception as e:  # pylint: disable=broad-except
+            except Exception as e:
                 log(f'manifest save failed: {type(e).__name__}: {e}')
 
         n_fail += len(unreachable)
@@ -409,7 +409,7 @@ def main():
     finally:
         try:
             lock.close()
-        except Exception as e:  # pylint: disable=broad-except
+        except Exception as e:
             log(f'lock.close() failed: {type(e).__name__}: {e}')
 
 

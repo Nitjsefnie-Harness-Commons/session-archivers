@@ -1,14 +1,14 @@
 """Host-side scaffolding: the logger, the lock, retention, the local sweeps.
 
-These used to be three copies each, and the suite tested them three times
-over. They are one implementation now, so this suite tests them once —
-against `runtime`, not through whichever archiver happened to import it.
+They are one implementation, so this suite tests them once — against
+`runtime`, not through whichever archiver happened to import it.
 
 Nothing here touches the network or the machine's own ~/.claude, ~/.kimi or
 ~/.codex tree: every path handed to the code under test is inside the temp
 directory `tmp` supplies.
 """
 import os
+import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -152,7 +152,7 @@ def _holding(*held):
                            holds_dir=lambda *pair: pair in held)
 
 
-def test_may_delete_needs_a_stale_age_reference_and_all_of_it_held(tmp):
+def test_may_delete_needs_a_stale_age_reference_and_all_of_it_held(tmp):  # pylint: disable=too-many-locals
     """Each row differs from a deletable one in one limb. A stale path kept is
     logged with the walk's own reason, whatever is held, else as not verified
     when a store lacks any of it; a fresh or vanished age reference keeps a
@@ -236,7 +236,6 @@ def test_sweeping_a_directory_that_does_not_exist_is_not_an_error(tmp):
 
 def test_reconfigure_streams_tolerates_a_stream_without_it(tmp):
     """A redirected or piped stream may genuinely have no reconfigure()."""
-    import sys
     saved = sys.stdout
     try:
         sys.stdout = object()  # type: ignore[assignment]

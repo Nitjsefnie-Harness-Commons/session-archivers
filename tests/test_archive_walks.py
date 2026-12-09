@@ -13,7 +13,7 @@ Each test rebinds the module-level directory constants it needs onto the
 temp dir and restores them -- see `sandbox`. A test that forgot would archive,
 and then delete, the session history of whoever ran the suite.
 """
-# pylint: disable=protected-access
+# pylint: disable=too-many-lines,protected-access
 # The archivers are scripts: `_retirable` and `_workdir_from_state` are
 # private because nothing imports them, not because there is an API in front.
 import contextlib
@@ -389,7 +389,7 @@ def test_claude_counts_a_failed_orphan_upload_and_keeps_the_dir(tmp):
     assert any("orphan uuid_dir" in line for line in said)
 
 
-def test_claude_keeps_a_session_a_route_left_unverified(tmp):
+def test_claude_keeps_a_session_a_route_left_unverified(tmp):  # pylint: disable=too-many-locals
     """One route's upload of one key silently does nothing: no exception, no
     failure counted, so only the gate can keep the session, and every route
     the session went to must hold it all: zai, the last in route order, and
@@ -961,7 +961,7 @@ def test_codex_finds_what_archived_sessions_holds_without_a_sessions_dir(tmp):
         assert _CODEX.find_rollouts() == [archived]
 
 
-def test_codex_stores_each_keys_newest_rollout_and_deletes_none_of_two(tmp):
+def test_codex_stores_each_keys_newest_rollout_and_deletes_none_of_two(tmp):  # pylint: disable=too-many-locals
     """Two rollouts of one key: Codex reads a .jsonl before its .zst twin, and so does the walk; else (a
     move to archived_sessions/ that stopped part way, a copy in a second date dir) the bucket holds the
     newest, larger or not, the sessions/ one on an mtime tie. Neither goes while both exist; a stale

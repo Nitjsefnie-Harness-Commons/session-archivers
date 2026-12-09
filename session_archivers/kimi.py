@@ -153,12 +153,12 @@ def _publish_marker(dest, session_hash, path):
     body = json.dumps({'path': path}, ensure_ascii=False).encode()
     try:
         return (1 if dest.upload_bytes(body, key) else 0), 0
-    except Exception as e:  # pylint: disable=broad-except
+    except Exception as e:
         dest.log(f'marker upload failed: hash={session_hash} err={e}')
         return 0, 1
 
 
-def archive_kimi_code_sessions(dest, cutoff):
+def archive_kimi_code_sessions(dest, cutoff):  # pylint: disable=too-many-locals,too-many-branches,too-many-statements
     '''Archive ~/.kimi-code/sessions/ using the same key layout as legacy.'''
     n_uploaded = n_deleted = n_failed = 0
 
@@ -167,7 +167,7 @@ def archive_kimi_code_sessions(dest, cutoff):
 
     workdirs = load_kimi_code_workdirs()
 
-    for bucket_dir in KC_SESSIONS_DIR.iterdir():
+    for bucket_dir in KC_SESSIONS_DIR.iterdir():  # pylint: disable=too-many-nested-blocks
         if not bucket_dir.is_dir():
             continue
         hm = _BUCKET_HASH.search(bucket_dir.name)
@@ -203,7 +203,7 @@ def archive_kimi_code_sessions(dest, cutoff):
                 try:
                     if dest.upload_file(main_wire, f'{r2_prefix}/wire.jsonl'):
                         n_uploaded += 1
-                except Exception as e:  # pylint: disable=broad-except
+                except Exception as e:
                     dest.log(f'upload failed: main_wire={main_wire} err={e}')
                     n_failed += 1
 
@@ -218,7 +218,7 @@ def archive_kimi_code_sessions(dest, cutoff):
                         try:
                             if dest.upload_file(wire, f'{sub_prefix}/wire.jsonl'):
                                 n_uploaded += 1
-                        except Exception as e:  # pylint: disable=broad-except
+                        except Exception as e:
                             dest.log(f'upload failed: subagent_wire={wire} err={e}')
                             n_failed += 1
                     blobs = agent_dir / 'blobs'
@@ -226,7 +226,7 @@ def archive_kimi_code_sessions(dest, cutoff):
                         trees.append((blobs, f'{sub_prefix}/blobs'))
                         try:
                             n_uploaded += dest.upload_dir(blobs, f'{sub_prefix}/blobs')
-                        except Exception as e:  # pylint: disable=broad-except
+                        except Exception as e:
                             dest.log(f'upload failed: blobs={blobs} err={e}')
                             n_failed += 1
 
@@ -236,7 +236,7 @@ def archive_kimi_code_sessions(dest, cutoff):
                 try:
                     if dest.upload_file(state, f'{r2_prefix}/state.json'):
                         n_uploaded += 1
-                except Exception as e:  # pylint: disable=broad-except
+                except Exception as e:
                     dest.log(f'upload failed: state={state} err={e}')
                     n_failed += 1
 
@@ -255,7 +255,7 @@ def archive_kimi_code_sessions(dest, cutoff):
                 try:
                     if dest.upload_file(path, key):
                         n_uploaded += 1
-                except Exception as e:  # pylint: disable=broad-except
+                except Exception as e:
                     dest.log(f'upload failed: file={path} err={e}')
                     n_failed += 1
 
@@ -313,7 +313,7 @@ def archive_sessions(dest, cutoff):
 
             try:
                 n_uploaded += dest.upload_dir(uuid_dir, r2_prefix)
-            except Exception as e:  # pylint: disable=broad-except
+            except Exception as e:
                 dest.log(f'upload failed: uuid_dir={uuid_dir} err={e}')
                 n_failed += 1
                 continue
@@ -347,7 +347,7 @@ def archive_user_history(dest, cutoff):
         try:
             if dest.upload_file(entry, key):
                 n_uploaded += 1
-        except Exception as e:  # pylint: disable=broad-except
+        except Exception as e:
             dest.log(f'upload failed: user-history={entry} err={e}')
             n_failed += 1
             continue
@@ -377,7 +377,7 @@ def _prune_if_empty(directory, dry_run):
         pass
 
 
-def main():
+def main():  # pylint: disable=too-many-locals
     runtime.reconfigure_streams()
     ap = argparse.ArgumentParser(
         description=(__doc__ or '').split('\n\n', maxsplit=1)[0])
@@ -411,7 +411,7 @@ def main():
 
         try:
             dest.save_manifest()
-        except Exception as e:  # pylint: disable=broad-except
+        except Exception as e:
             log(f'manifest save failed: {type(e).__name__}: {e}')
 
         n_up = up_sess + up_hist + up_kc
@@ -423,7 +423,7 @@ def main():
     finally:
         try:
             lock.close()
-        except Exception as e:  # pylint: disable=broad-except
+        except Exception as e:
             log(f'lock.close() failed: {type(e).__name__}: {e}')
 
 

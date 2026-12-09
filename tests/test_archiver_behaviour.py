@@ -18,9 +18,8 @@ archiver shares.
 Nothing here touches the network, and nothing here needs a client.
 """
 # pylint: disable=protected-access
-# `_file_env` is private because it is a cache, not because the resolution
-# order it implements is an implementation detail -- that order IS the
-# contract, and it is what these tests pin.
+# `_file_env` is private as a cache, but the resolution order it implements
+# IS the contract these tests pin.
 import json
 import os
 from compression import zstd
@@ -111,7 +110,7 @@ def _history(rollout_id):
     return {"history_base": {"thread_id": rollout_id, "end_ordinal_exclusive": 2, "end_byte_offset": 40}}
 
 
-def test_retiring_keeps_what_a_staying_rollout_reads_newest_first_dry_run_too(tmp):
+def test_retiring_keeps_what_a_staying_rollout_reads_newest_first_dry_run_too(tmp):  # pylint: disable=too-many-locals
     """A rollout staying on disk keeps the rest of its thread (a revert reads its source) and the one its
     history_base names by rollout id (a fork reads it), to a fixpoint, never the reverse; a failed rm stays.
     No edge from a head that cannot be read or names no other rollout as a mapping with a string id."""

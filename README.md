@@ -17,12 +17,13 @@ provider that actually ran it — `R2_BUCKET_CLAUDE`, `R2_BUCKET_ZAI`,
 
 What the three share is the *way* each one is written to — one key layout, one
 manifest format, one single-instance lock, one compression policy — so a
-dashboard reads all three the same way. Since 1.1.0 that half is two modules
+dashboard reads all three the same way. Since 1.1.0 that half is shared modules
 instead of three copies of itself:
 
 | Module | What it owns |
 | --- | --- |
-| `store.py` | The destination. Compression policy, per-machine manifest, bucket inventory, the upload forms. Takes the bucket name as an argument. |
+| `store.py` | The destination. Per-machine manifest, bucket inventory, the upload forms. Takes the bucket name as an argument. |
+| `uploads.py` | The compression policy: which keys are stored xz and at what preset, compression streamed from the file, and one compression per file for every bucket it goes to. |
 | `runtime.py` | The host. Logging, the single-instance lock, the retention predicate, the one local-delete decision every walk makes through it, the local scratch sweeps. |
 | `claude.py` / `kimi.py` / `codex.py` | One tree walk each, and the keys it files things under. |
 
@@ -253,7 +254,7 @@ Five suites, one per seam, and only four of them move that number:
 The whole suite stays off the network. `store.client()` is the only place a
 real boto3 client is built, and the one test that builds one only reads its
 endpoint, which sends no request. Every `Store` the suite constructs wraps the
-in-memory stub in `tests/_util.py`, which answers the four S3 operations the
+in-memory stub in `tests/_util.py`, which answers the five S3 operations the
 archivers actually use and raises on anything else — including a request
 against a bucket other than the one the Store was given.
 

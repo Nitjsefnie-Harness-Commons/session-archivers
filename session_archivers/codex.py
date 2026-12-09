@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 '''Archive Codex CLI rollouts to R2. Third sibling of the Claude and Kimi
-archivers: the key layout, the compression policy, the per-machine manifest,
-the single-instance lock and the retention gate are all shared, and live in
-store.py and runtime.py.
+archivers: the key layout, compression policy, the per-machine manifest, the
+single-instance lock and the retention gate are shared, in store.py,
+uploads.py and runtime.py.
 
 Designed to run hourly via cron. Behaviour per run:
 1. Acquire single-instance lock. If a previous run still holds it, exit

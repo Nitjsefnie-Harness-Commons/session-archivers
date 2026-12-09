@@ -27,8 +27,8 @@ Behaviour per run:
        every family's bucket verifiably holds every file in it.
 4. Log a one-liner summary to ~/.claude/cleanup-sessions.log.
 
-Only the WALK is here. The destination — key layout, compression policy,
-manifest, inventory — lives in store.py, and the host-side scaffolding —
+Only the WALK is here. The destination — key layout, compression, manifest,
+inventory — lives in store.py and uploads.py, and the host-side scaffolding —
 logging, locking, the retention predicate — in runtime.py, both shared with
 the Kimi and Codex archivers; provider.py classifies transcripts for the
 per-provider split.

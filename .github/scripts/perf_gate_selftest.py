@@ -66,7 +66,7 @@ def _self_test_documents():
                 _doc(tolerance=float('nan')), _doc(tolerance=True), _doc(tolerance='0.01'), _doc(python='3.15'), _doc(python=3),
                 _doc(workloads={'a': 0}), _doc(workloads={'a': True}), _doc(workloads={'a': 1.5}), _doc(environment=[]),
                 _doc(extra=1), {k: v for k, v in good.items() if k != 'python'}, {'python': '3', 'environment': {}, 'workloads': {}},
-                _counts({'a': -1}), _counts([])):
+                _counts({'a': -1}), _counts([]), {**_counts({}), 'failed': 'broke'}, {**_counts({}), 'python': 3}, {**_counts({}), 'environment': []}):
         for reader in (gate.budget, gate.counts):
             with contextlib.suppress(ValueError):
                 reader(bad)
@@ -89,6 +89,8 @@ def _self_test_verdicts(scratch):
         assert _quiet(gate.check, faulty, _doc())[0] == 1, faulty
     code, out = _quiet(gate.check, {**_counts({'a': 1, 'b': 1}), 'environment': {'runner': 'other'}}, _doc())
     assert code == 0 and 'Notice: measured on' in out, out
+    code, out = _quiet(gate.check, {**_counts({'a': 1, 'b': 1}, python='3.15.1'), 'environment': {'runner': 'other'}}, _doc())
+    assert code == 1 and json.dumps(_doc(python='3.15.1', environment={'runner': 'other'}, workloads={'a': 1, 'b': 1}), indent=2) in out, out
 
 
 def _self_test_tighten():
@@ -116,13 +118,16 @@ def _self_test_raises():
     feat, raise_ = commit('feat(perf): add c\n', ['session_archivers/x.py']), commit(f'chore: raise\n\n{lines}\n')
     assert verdict([feat, raise_]) == 0 and verdict([raise_, commit('feat!: x\n', ['x'])]) == 0
     assert verdict([raise_, commit('feat: x\n', ['x'])]) == 0 and _quiet(gate.check, measured, head, None, [])[0] == 0
+    assert verdict([commit('feat(claude walk): x\n', ['x']), commit(f'chore: raise\n\nBudget-Raises land alone.\n{lines}\n')]) == 0
     for wrong in ([raise_], [commit('fix: x\n', ['x']), raise_], [commit('feature: x\n', ['x']), raise_], [commit('fix(feat): x\n', ['x']), raise_],
                   [feat, commit(f'chore: raise\n\n{lines}\n', [gate.BUDGET_FILE, 'README.md'])], [feat, commit(f'chore: raise\n\n{lines}\n', [])],
                   [feat, commit('chore: raise\n\n' + lines.replace('101', '102'))], [feat, raise_, commit(f'chore: again\n\n{lines.splitlines()[0]}\n')],
                   [feat, commit(f'chore: raise\n\n{lines}\nBudget-Raise: {gate.BUDGET_FILE} workloads.b 100 -> 99\n')],
                   [feat, commit(f'chore: raise\n\n{lines}\nBudget-Raise: .github/ci-thresholds.json floor 1 -> 2\n')],
                   [feat, commit('chore: raise\n\n' + '\n'.join(lines.splitlines()[1:]))], [feat], [commit('fix: x\n\nfeat: y\n', ['x']), raise_],
-                  [feat, commit('chore: raise\n\n' + lines.replace(gate.BUDGET_FILE, '.github/other.json', 1))]):
+                  [feat, commit('chore: raise\n\n' + lines.replace(gate.BUDGET_FILE, '.github/other.json', 1))],
+                  [feat, commit('chore: raise\n\n' + lines.replace('-> 101', '-> 101 extra'))], [commit('feat(): x\n', ['x']), raise_],
+                  [feat, commit(f'chore: raise\n\n{lines}\nBudget-Raise:{lines.splitlines()[0][14:]}\n')]):
         assert verdict(wrong) == 1, wrong
     for documents in ((head, _doc(counter='Ir')), (head, base, _doc(counter='Ir'))):
         with contextlib.suppress(ValueError):
@@ -180,6 +185,10 @@ def _self_test_measure(scratch):
     seen = json.loads(Path(work, 'home', 'cheap.3.json').read_text(encoding='utf-8'))
     assert seen['env'] == {'HOME': str(work / 'home'), 'TMPDIR': str(work / 'tmp'), 'PERF_GATE_LEAK': None, **gate.PINS}, seen
     assert seen['args'][:2] == ['--tool=callgrind', '--trace-children=no'] and seen['args'][-2:] == ['--repeat', '3'], seen
+    Path(scratch, 'none.py').write_text('', encoding='utf-8')
+    with contextlib.suppress(ValueError):
+        gate.measure(work, (sys.executable, str(fake)), Path(scratch, 'none.py'))
+        raise AssertionError('measure accepted a workload list naming nothing')
 
 
 def _self_test_main(scratch):

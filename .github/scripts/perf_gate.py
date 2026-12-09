@@ -30,7 +30,7 @@ WORKLOADS = Path(__file__).with_name('perf_workloads.py')
 PINS = {'PYTHONHASHSEED': '0', 'PYTHONDONTWRITEBYTECODE': '1', 'LC_ALL': 'C.UTF-8'}
 INHERITED = ('PATH', 'LD_LIBRARY_PATH')
 DECLARATION = re.compile(r'Budget-Raise: ' + re.escape(BUDGET_FILE) + r' (\S+) (\S+) -> (\S+)')
-FEAT = re.compile(r'feat(\([^()\s]+\))?!?: ')
+FEAT = re.compile(r'feat(\([^()]+\))?!?: ')
 
 
 def _count(value):
@@ -104,7 +104,7 @@ def declared(commits):
     """The declarations of commits changing only BUDGET_FILE, and a refusal for every other line."""
     found, refusals = [], []
     for commit in commits:
-        lines = [line for line in commit['message'].splitlines() if line.startswith('Budget-Raise')]
+        lines = [line for line in commit['message'].splitlines() if line.startswith('Budget-Raise:')]
         if lines and commit['files'] != [BUDGET_FILE]:
             refusals.append(f"commit {commit['sha'][:12]} declares a raise and changes {', '.join(commit['files']) or 'nothing'}, not only {BUDGET_FILE}")
             continue

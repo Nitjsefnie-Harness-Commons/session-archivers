@@ -1578,8 +1578,8 @@ def test_kimi_user_history_uploads_nothing_unread_over_a_key_after_a_held_check(
 
 
 def test_kimi_user_history_uploads_nothing_over_what_another_machine_stored_after_its_read(tmp):
-    """Another machine's whole run lands between a run's read of the key and its put, which fails, the file kept;
-    the next run keeps theirs first. Only history puts carry a condition."""
+    """Another machine's whole run lands between a run's read of a new key, then of a stored one, and its put, which
+    fails, the file kept; the next run keeps theirs first. Only history puts carry a condition."""
     entry, theirs = _write(Path(tmp) / "a" / "h.jsonl", _OLD, days_old=10), _write(Path(tmp) / "b" / "h.jsonl", b"theirs")
 
     class _Raced(_STORE.Store):  # pylint: disable=too-few-public-methods
@@ -1588,12 +1588,13 @@ def test_kimi_user_history_uploads_nothing_over_what_another_machine_stored_afte
             _history_run(self.client, theirs.parent)
             return read
     client, kept = _util.FakeS3(_BUCKET), f"user-history/h/{hashlib.sha256(b'theirs').hexdigest()}.jsonl.xz"
-    assert _history_run(client, entry.parent) == (1, 1, 0) and not entry.exists()
+    assert _history_run(client, entry.parent, _Raced) == (0, 0, 1) and lzma.decompress(client.objects[_HKEY]) == b"theirs" and entry.exists()
+    tag = client.get_object(Bucket=_BUCKET, Key=_HKEY)["ETag"]
+    assert _history_run(client, entry.parent) == (2, 1, 0) and not entry.exists()
     ours = client.get_object(Bucket=_BUCKET, Key=_HKEY)["ETag"]
     _write(entry, _OLD + _NEW, days_old=10)
     assert _history_run(client, entry.parent, _Raced) == (0, 0, 1) and lzma.decompress(client.objects[_HKEY]) == b"theirs" and entry.exists()
-    tag = client.get_object(Bucket=_BUCKET, Key=_HKEY)["ETag"]
-    assert _history_run(client, entry.parent) == (2, 1, 0) and client.conditioned == [(_HKEY, None, "*"), (_HKEY, ours, None), (_HKEY, tag, None)]
+    assert _history_run(client, entry.parent) == (1, 1, 0) and client.conditioned == [(_HKEY, None, "*"), *((_HKEY, t, None) for t in (tag, ours, tag))]
     assert {k: lzma.decompress(v) for k, v in client.objects.items() if k.startswith("user-history/")} == {_HKEY: _OLD + _NEW, _KEPT_OLD: _OLD, kept: b"theirs"}
 
 

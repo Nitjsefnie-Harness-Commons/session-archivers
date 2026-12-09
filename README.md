@@ -71,10 +71,11 @@ and appends to its log as a real run does; it writes neither the Claude
 provider memo nor the machine-id file, and the Codex thread-history prune
 only counts the rows it would delete. It needs the R2 credentials, and reads
 each bucket: it lists it, fetches this machine's manifest and may send HEAD
-requests for single keys. Without the credentials it exits 1 naming the
-missing key; by then the Claude and Kimi archivers have created their lock
-file and log and logged their local sweep (below), the Codex one its lock
-file only.
+requests for single keys, and the Kimi archiver fetches the stored prompt
+history it would upload over (below). Without the credentials it exits 1
+naming the missing key; by then the Claude and Kimi archivers have created
+their lock file and log and logged their local sweep (below), the Codex one
+its lock file only.
 
 `--days` sets the retention threshold for the delete gate; upload is
 independent of it. A stale session or uploaded file is removed only once
@@ -83,7 +84,8 @@ was filed under; one that does not stays, and the run logs why:
 `kept, not verified in the bucket`, a failed upload, or a bucket it could
 not list. A run lists the first page of each bucket, and the rest only when
 the delete gate checks a stale file, an upload checks for the other storage
-form of what it stored, or a write's key sorts past the keys listed so far, so
+form of what it stored, the Kimi archiver reads the prompt history an upload
+would replace, or a write's key sorts past the keys listed so far, so
 a run with nothing to do makes one list request a bucket however many objects
 it holds, and no run makes more than one listing of the whole bucket; until
 then a file whose object would sort past the keys listed so far counts as
@@ -160,8 +162,9 @@ cannot be listed, and skips the run when a Codex writer holds the database for
 more than 30 seconds. Neither case changes the exit code.
 
 Each bucket holds one manifest per machine that has uploaded a file there,
-`manifests/<id>.json`, which records the files it stored. Project markers are
-not recorded, so a machine whose only objects in a bucket are markers has no
+`manifests/<id>.json`, which records the files it stored. Project markers and
+the Kimi CLI prompt history kept under `user-history/<md5>/` (below) are not
+recorded, so a machine whose only objects in a bucket are markers has no
 manifest there. A run writes the manifest only when it changed it or when it
 retires the hostname-named one described below. `<id>` is a truncated SHA-256
 of the machine's own id.
@@ -260,7 +263,16 @@ uploaded, and keeps the session on disk. From the legacy
 `sessions/<hash>/<uuid>/`. It also uploads
 `~/.kimi/user-history/<md5>.jsonl` as `user-history/<md5>.jsonl`: Kimi CLI
 appends there the prompts typed in one working directory, from every session
-there, `<md5>` being the MD5 of that directory's path.
+there, `<md5>` being the MD5 of that directory's path. A file need not start
+with what that key holds: Kimi CLI starts a new file after the archiver
+deletes a stale one, a user can empty it, and another machine can store its
+own for the same path. Before uploading such a file the archiver keeps
+each stored content it does not start with as
+`user-history/<md5>/<sha256>.jsonl`, `<sha256>` being that content's SHA-256,
+so a working directory's archived prompts are in `user-history/<md5>.jsonl`
+and the objects under `user-history/<md5>/`. When it cannot list or read what
+the key holds, or keep it, it uploads nothing over the key, counts a failure
+and leaves the file on disk.
 
 The Codex archiver uploads the rollouts under `~/.codex/sessions/` and
 `~/.codex/archived_sessions/`, each whole and a `.jsonl.zst` one as the JSONL
@@ -283,11 +295,12 @@ modification time and size.
 
 The archivers set no expiry: a stored file's object stays in its bucket
 until someone deletes it or the archiver replaces it with a newer upload of
-a file of the same name. That includes the Kimi CLI prompt history: once the
-archiver has deleted a stale `~/.kimi/user-history/<md5>.jsonl`, the next
-file Kimi CLI starts under that name is stored over
-`user-history/<md5>.jsonl.xz`, so that object holds only the prompts of the
-file last uploaded under that name.
+a file of the same name. A Kimi CLI prompt history upload replaces only what
+its file starts with or what the archiver has just kept under
+`user-history/<md5>/` (see above), so a run takes no uploaded prompt out of
+the bucket while nothing rewrites the file during the run and no other
+machine uploads the same name at the same moment, and a kept object stays
+until someone deletes it.
 
 To expire objects, set a rule on the bucket, such as an
 [R2 object lifecycle rule](https://developers.cloudflare.com/r2/buckets/object-lifecycles/),
@@ -312,10 +325,14 @@ file already named `.xz` as it is, and any other as `<key>.xz` when xz makes
 it smaller, else as `<key>`.
 
 A Kimi CLI session's prompts can also be in its working directory's
-`user-history/<md5>.jsonl.xz`, among the other prompts of the file last
-uploaded under that name, with nothing naming the session: remove them from
-the local `~/.kimi/user-history/<md5>.jsonl`, whose new contents the next
-run stores in its place, or, once that file is gone, delete the object.
+`user-history/<md5>.jsonl.xz` and in objects under `user-history/<md5>/`,
+among other prompts typed there, with nothing naming the session: remove them
+from the local `~/.kimi/user-history/<md5>.jsonl` if it is still on disk, then
+delete `user-history/<md5>.jsonl.xz` and every object under
+`user-history/<md5>/` that holds them, with the other prompts each holds. A
+run between the edit and the delete keeps the old contents under
+`user-history/<md5>/`, which that delete removes; while the edited file is on
+disk, the next run stores it again.
 
 The `project.json` marker belongs to the `<hash>`, not the session, and
 the machine's manifest keeps listing the erased keys: no run removes the

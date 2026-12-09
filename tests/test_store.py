@@ -406,6 +406,11 @@ def test_upload_dir_keys_by_posix_relative_path_and_holds_dir_reads_them(tmp):
     dest.upload_dir(root, "p/u/data")
     _write(root / "late.json", "{}")
     assert not dest.holds_dir(root, "p/u/data"), "one file never uploaded"
+    peer, peer_client, _ = _store()
+    client.fail_puts.update({"q/top.json.xz", "q/nested/deep/blob.bin", "q/late.json.xz"})
+    with mock.patch.object(client, "put_object", wraps=client.put_object) as put:
+        done = _STORE.upload_dir_to([dest, peer], root, "q")
+    assert (put.call_count, type(done[dest]), done[peer], len(peer_client.objects)) == (1, RuntimeError, 3, 3), "a store whose write raised gets no more of the directory, and its peer all of it"
 
 
 # --- compression policy ------------------------------------------------------------

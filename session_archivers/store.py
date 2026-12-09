@@ -237,11 +237,11 @@ class Store:
     through every call. `dry_run` is in here for the same reason: it is fixed
     for the whole run.
 
-    A list page is a Class A request: a run lists one, and the rest only once
-    a delete gate or a stale twin needs the whole bucket. Till then an upload
-    trusts its signature and one key is a Class B HEAD; the single-instance
-    lock keeps what a run listed true. R2 answers a missing key with a generic
-    ClientError, not S3's NoSuchKey, so a failed HEAD reads as absent, unlogged.
+    A list page is a Class A request: a run lists one, and the rest only for a
+    delete gate, a stale twin or a write past the last key listed. Till then an
+    upload trusts its signature and one key is a Class B HEAD; the lock keeps
+    what a run listed true. R2 answers a missing key with a generic error, not
+    S3's NoSuchKey, so a failed HEAD reads as absent and is not logged.
     '''
 
     def __init__(self, client, bucket, log, dry_run=False):
@@ -251,7 +251,7 @@ class Store:
         self.log = log
         self.dry_run = dry_run
         self.remote = {}
-        self._pages, self._truncated = iter(()), False
+        self._pages, self._truncated, self._last = iter(()), False, ''
         self.manifest = {}
         self._loaded = {}
         # Keys a dry run reported it would upload; never filled in a real run.
@@ -261,30 +261,42 @@ class Store:
 
     def inventory(self):
         '''List the bucket's first page into {key: size}, and return it.'''
-        self.remote = {}
+        self.remote, self._last = {}, ''
         paginator = self.client.get_paginator('list_objects_v2')
         self._pages = iter(paginator.paginate(Bucket=self.bucket))
         self._take(next(self._pages))
         return self.remote
 
     def whole_inventory(self):
-        '''`inventory` with every page, each listed once; raises after a failed one.'''
-        while self._truncated:
-            self._take(next(self._pages))
-        return self.remote
+        '''`inventory` with every page; None, logged once, if one fails.'''
+        while self._truncated and self._pages is not None:
+            try:
+                self._take(next(self._pages))
+            except Exception as e:  # pylint: disable=broad-except
+                self.log(f'  bucket {self.bucket!r} not listed whole: {e!r}')
+                self._pages = None
+        return None if self._truncated else self.remote
 
     def _take(self, page):
         for obj in page.get('Contents', []):
-            # A later page never replaces the size this run's own write set.
-            self.remote.setdefault(obj['Key'], obj['Size'])
+            self.remote[obj['Key']] = obj['Size']
+            self._last = obj['Key']
         self._truncated = page.get('IsTruncated', False)
 
     def _size(self, key):
-        '''`key`'s stored size, None if absent: a HEAD while it may be unlisted.'''
-        if key not in self.remote and self._truncated:
+        '''`key`'s size or None; a HEAD if an unlisted page may hold it.'''
+        if key not in self.remote and self._truncated and key > self._last:
             with contextlib.suppress(Exception):
-                self.remote[key] = self.client.head_object(Bucket=self.bucket, Key=key)['ContentLength']
+                head = self.client.head_object(Bucket=self.bucket, Key=key)
+                self.remote[key] = head['ContentLength']
         return self.remote.get(key)
+
+    def _put(self, key, body):
+        # A key past the last listed would add a page the whole listing pays.
+        if self._truncated and key > self._last:
+            self.whole_inventory()
+        self.client.put_object(Bucket=self.bucket, Key=key, Body=body)
+        self.remote[key] = len(body)
 
     def load_manifest(self):
         '''Fetch this machine's manifest. Absent (first run) or unreadable →
@@ -310,18 +322,18 @@ class Store:
         delete that: after the write, so a failed write loses no entries.'''
         key = manifest_key(self.dry_run)
         legacy = _legacy_manifest_key(key)
-        legacy_held = legacy is not None and self._size(legacy) is not None
-        if not legacy_held and not self._planned and self.manifest == self._loaded:
+        retire = legacy is not None and self._size(legacy) is not None
+        if not retire and not self._planned and self.manifest == self._loaded:
             return
         if self.dry_run:
             self.log(f'  DRY put manifest {key} ({len(self.manifest):,} entries)')
-            if legacy_held:
+            if retire:
                 self.log(f'  DRY delete legacy manifest {legacy}')
             return
         body = json.dumps(self.manifest, separators=(',', ':')).encode('utf-8')
-        self.client.put_object(Bucket=self.bucket, Key=key, Body=body)
+        self._put(key, body)
         self.log(f'manifest saved: {key} ({len(self.manifest):,} entries)')
-        if legacy_held:
+        if retire:
             self._delete(legacy, 'legacy manifest')
 
     def holds(self, local_path, key):
@@ -342,10 +354,8 @@ class Store:
             return False
         if key in self._planned:
             return True
-        try:
-            remote, sig = self.whole_inventory(), _signature(st)
-        except Exception as e:  # pylint: disable=broad-except
-            self.log(f'  bucket {self.bucket!r} not listed whole: {e!r}')
+        remote, sig = self.whole_inventory(), _signature(st)
+        if remote is None:
             return False
         for form in _stored_forms(key):
             if self.manifest.get(form) == sig and form not in remote:
@@ -358,7 +368,7 @@ class Store:
                    for path, key in _dir_keys(local_dir, prefix))
 
     def _held(self, key, sig):
-        '''A form carries `sig` and is listed, or may sit on an unlisted page.'''
+        '''A form carries `sig` and is listed or may be on an unlisted page.'''
         return any(self.manifest.get(form) == sig
                    and (form in self.remote or self._truncated)
                    for form in _stored_forms(key))
@@ -418,8 +428,7 @@ class Store:
         if self.dry_run:
             self.log(f'  DRY upload {key} ({len(body):,} B)')
             return True
-        self.client.put_object(Bucket=self.bucket, Key=key, Body=body)
-        self.remote[key] = len(body)
+        self._put(key, body)
         return True
 
     def upload_dir(self, local_dir, prefix):
@@ -448,23 +457,19 @@ class Store:
             self.log(f'  DRY upload {key} ({st.st_size:,} B)')
             self._planned.add(key)
             return True
-        body = local_path.read_bytes()
-        self.client.put_object(Bucket=self.bucket, Key=key, Body=body)
-        self.remote[key] = len(body)
+        self._put(key, local_path.read_bytes())
         if sig is not None:
             self.manifest[key] = sig
         return True
 
     def _store_compressed(self, key, xz_key, comp, sig):
-        self.client.put_object(Bucket=self.bucket, Key=xz_key, Body=comp)
+        self._put(xz_key, comp)
         self.manifest[xz_key] = sig
-        self.remote[xz_key] = len(comp)
         self._drop_stale_twin(key)
 
     def _store_plain(self, key, xz_key, data, sig):
-        self.client.put_object(Bucket=self.bucket, Key=key, Body=data)
+        self._put(key, data)
         self.manifest[key] = sig
-        self.remote[key] = len(data)
         self._drop_stale_twin(xz_key)
 
     def _drop_stale_twin(self, key):
@@ -478,7 +483,7 @@ class Store:
         bytes are no longer the file's.
         '''
         self.manifest.pop(key, None)
-        if key in self.whole_inventory():
+        if key in (self.whole_inventory() or ()):
             self._delete(key, 'stale-twin')
 
     def _delete(self, key, what):

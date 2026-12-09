@@ -3,9 +3,9 @@
 measure writes {python, environment, workloads, failed}; a count is
 Ir(--repeat K) - Ir(--repeat 0), so start-up and fixtures never count.
 check exits 1 on a workload over budget * (1 + tolerance), missing, failed
-or unbudgeted, a Python other than the budget's, or a raise over
---base-budget that --range does not declare; it prints the table and the
-budget re-recorded from the counts. tighten lowers a count under budget *
+or unbudgeted, a Python other than the budget's, or a raise of
+--head-budget (default --budget) over --base-budget that --range does not
+declare; it prints the table and the budget re-recorded from the counts. tighten lowers a count under budget *
 (1 - tolerance): exit 0 written, 3 nothing lower. Exit 2 on a malformed
 document or argument. --self-test runs perf_gate_selftest.py, as ci-gate.yml's
 aggregate job does.
@@ -133,6 +133,7 @@ def undeclared(raised, declarations, has_feat):
 
 def raise_refusals(head_doc, base_doc, commits):
     """Every refusal of the head's raises over the base, judged on the range's commits."""
+    budget(head_doc)
     budget(base_doc)
     declarations, refusals = declared(commits)
     return refusals + undeclared(raises(head_doc, base_doc), declarations, any(FEAT.match(c['message']) for c in commits))
@@ -219,7 +220,7 @@ def _report(rows, tolerance, notes, document):
             summary.write(text)
 
 
-def check(counts_doc, head_doc, base_doc=None, commits=()):
+def check(counts_doc, head_doc, base_doc=None, commits=(), raised_doc=None):
     measured, failed, python, environment = counts(counts_doc)
     budgets, tolerance, budget_python = budget(head_doc)
     notes = []
@@ -228,7 +229,7 @@ def check(counts_doc, head_doc, base_doc=None, commits=()):
     if environment != head_doc['environment']:
         notes.append(f"Notice: measured on {environment}; the budget records {head_doc['environment']}.")
     if base_doc is not None:
-        notes += [f'FAIL: {refusal}' for refusal in raise_refusals(head_doc, base_doc, commits)]
+        notes += [f'FAIL: {refusal}' for refusal in raise_refusals(head_doc if raised_doc is None else raised_doc, base_doc, commits)]
     rows = compare(measured, failed, budgets, tolerance)
     document = {**copy.deepcopy(head_doc), 'python': python, 'environment': environment, 'workloads': dict(sorted(measured.items()))}
     _report(rows, tolerance, notes, document)
@@ -246,7 +247,8 @@ def run_command(args):
         return 0
     if args.command == 'check':
         commits = list(commits_in(args.range)) if args.range else []
-        return check(_read(args.counts), _read(args.budget), args.base_budget and _read(args.base_budget), commits)
+        return check(_read(args.counts), _read(args.budget), args.base_budget and _read(args.base_budget), commits,
+                     args.head_budget and _read(args.head_budget))
     measured, _, python, _ = counts(_read(args.counts))
     document = _read(args.budget)
     if python != budget(document)[2]:
@@ -271,6 +273,7 @@ def main(argv=None):
     gate.add_argument('--counts', required=True)
     gate.add_argument('--budget', required=True)
     gate.add_argument('--base-budget')
+    gate.add_argument('--head-budget', help='the document whose raises over --base-budget are judged; default --budget')
     gate.add_argument('--range')
     ratchet = commands.add_parser('tighten')
     ratchet.add_argument('--counts', required=True)

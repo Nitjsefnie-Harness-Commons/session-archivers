@@ -264,9 +264,11 @@ jobs:
         run: |
           args=()
           base=""
+          head=""
           case "$GITHUB_EVENT_NAME" in
             pull_request)
               base="$(git merge-base HEAD^1 HEAD^2)"
+              head=HEAD^2
               args+=(--range "$base..HEAD^2") ;;
             push)
               case "$SESSION_ARCHIVERS_BEFORE_SHA" in
@@ -279,6 +281,11 @@ jobs:
             if git cat-file -e "$base:.github/perf-budget.json" 2>/dev/null; then
               git show "$base:.github/perf-budget.json" > "$RUNNER_TEMP/base-perf-budget.json"
               args+=(--base-budget "$RUNNER_TEMP/base-perf-budget.json")
+              # A raise is the pull request's own: its head against the merge base, not the merge tree.
+              if [ -n "$head" ]; then
+                git show "$head:.github/perf-budget.json" > "$RUNNER_TEMP/head-perf-budget.json"
+                args+=(--head-budget "$RUNNER_TEMP/head-perf-budget.json")
+              fi
             fi
           fi
           python .github/scripts/perf_gate.py check --counts "$RUNNER_TEMP/perf-counts.json" \

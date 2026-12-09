@@ -1041,20 +1041,22 @@ _FORK = {"session_id": "2-2-2-2-2", "cwd": "/p", "history_mode": "paginated", "f
 
 
 def test_codex_keeps_a_stale_rollout_a_fork_on_disk_reads_as_its_history_base(tmp):
-    """The issue's walk: a fork written today keeps the stale parent it reads as its history base, and so
-    does one first written while the parent uploads, as the listing read after the uploads names it."""
-    issue, late = (Path(tmp) / leg / "sessions" for leg in ("issue", "late"))
+    """The issue's walk: a fork written today keeps the stale parent it reads as its history base, as does one
+    in archived_sessions/, and one first written while the parent uploads, as the listing after them names it."""
+    issue, late, moved = (Path(tmp) / leg / "sessions" for leg in ("issue", "late", "moved"))
     parents = [_rollout(s, "20", "1-1-1-1-1", {"session_id": "1-1-1-1-1", "cwd": "/p", "history_mode": "paginated"}, 10)
-               for s in (issue, late)]
+               for s in (issue, late, moved)]
     fork, (dest, client, said) = _rollout(issue, "21", "2-2-2-2-2", _FORK), _dest()
-    assert _codex_walk(issue, dest, _cutoff(7)) == (3, 0, 0, 0)
+    archived, (moved_dest, _, moved_said) = _write(moved.parent / "archived_sessions" / fork.name, fork.read_bytes()), _dest()
+    assert (_codex_walk(issue, dest, _cutoff(7)), _codex_walk(moved, moved_dest, _cutoff(7))) == ((3, 0, 0, 0),) * 2
     dest, client, late_said = _dest()
     with mock.patch.object(client, "put_object", wraps=client.put_object, side_effect=lambda **put: (
             "1-1-1-1-1" in put["Key"] and _rollout(late, "21", "2-2-2-2-2", _FORK) and None) or mock.DEFAULT):
         assert _codex_walk(late, dest, _cutoff(7)) == (2, 0, 0, 0)
     line = "  kept, a rollout on disk reads it as its history base ({}): {}".format
-    assert [p.exists() for p in parents] == [True, True]
+    assert [p.exists() for p in parents] == [True] * 3
     assert line(fork, parents[0]) in said and line(late / fork.relative_to(issue), parents[1]) in late_said, said + late_said
+    assert line(archived, parents[2]) in moved_said, moved_said
 
 
 def _stored(dest, path, key):

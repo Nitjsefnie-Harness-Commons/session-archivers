@@ -252,11 +252,12 @@ The Kimi archiver uploads each Kimi Code session,
 `sessions/<hash>/<session-id>/`: the main agent's `agents/main/wire.jsonl`
 as `wire.jsonl`, each subagent's `agents/<agent>/wire.jsonl` and `blobs/`
 under `subagents/<agent>/`, and every other file in the session directory
-under its own relative path, `state.json` among them (it holds a path the
-archiver reads the working directory out of). A `wire.jsonl` or
-`wire.jsonl.xz` anywhere else in the session is not uploaded, and keeps the
-session on disk. From the legacy `~/.kimi/sessions/<hash>/<uuid>/` it
-uploads every file, under `sessions/<hash>/<uuid>/`. It also uploads
+under its own relative path, `state.json` among them (each agent's
+`homedir` in it is an absolute path inside the session directory). A
+`wire.jsonl` or `wire.jsonl.xz` anywhere else in the session is not
+uploaded, and keeps the session on disk. From the legacy
+`~/.kimi/sessions/<hash>/<uuid>/` it uploads every file, under
+`sessions/<hash>/<uuid>/`. It also uploads
 `~/.kimi/user-history/<md5>.jsonl` as `user-history/<md5>.jsonl`: Kimi CLI
 appends there the prompts typed in one working directory, from every session
 there, `<md5>` being the MD5 of that directory's path.
@@ -268,15 +269,18 @@ above, `<hash>` being the first 12 hex digits of the MD5 of the `cwd` its
 `session_meta` records. It skips a rollout with no `session_meta` naming a
 `session_id` and a `cwd`, and uploads nothing else under `~/.codex`.
 
-The Kimi and Codex archivers also write one `sessions/<hash>/project.json`
-per working directory they can name, `{"path": "<working directory>"}`: the
-path as Codex or Kimi recorded it, or, for a Kimi Code `wd_<slug>_<hash>/`
-that `~/.kimi-code/session_index.jsonl` does not list, the main agent's
-`homedir` in a session's `state.json`, each `\` turned into `/` and its
-`/sessions/.../agents/main` ending cut off. Either usually names the user
-account. Each bucket the machine stores a file in also gets its manifest,
-`manifests/<id>.json` (see above), which lists the key of each file the
-machine stored there, with the file's modification time and size.
+The Kimi and Codex archivers also write one `sessions/<hash>/project.json`,
+`{"path": "<path>"}`, for each `<hash>` they find a path for: the working
+directory as Codex or Kimi recorded it, or, for a Kimi Code
+`wd_<slug>_<hash>/` that `~/.kimi-code/session_index.jsonl` does not list,
+the main agent's `homedir` in a session's `state.json`, each `\` turned into
+`/` and its `/sessions/.../agents/main` ending cut off. Kimi Code writes that
+`homedir` as the session's own `agents/main` directory, so this fallback path
+is the directory that holds Kimi Code's `sessions/`, not a working
+directory. Either usually names the user account. Each bucket the machine
+stores a file in also gets its manifest, `manifests/<id>.json` (see above),
+which lists the key of each file the machine stored there, with the file's
+modification time and size.
 
 ## Retention and erasure
 
@@ -316,7 +320,7 @@ uploaded under that name, with nothing naming the session: remove them from
 the local `~/.kimi/user-history/<md5>.jsonl`, whose new contents the next
 run stores in its place, or, once that file is gone, delete the object.
 
-The `project.json` marker names the working directory, not the session, and
+The `project.json` marker belongs to the `<hash>`, not the session, and
 the machine's manifest keeps listing the erased keys: no run removes the
 entry of a file that is gone.
 

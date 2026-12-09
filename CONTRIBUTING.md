@@ -172,11 +172,12 @@ python3 .github/scripts/aggregate_gate.py --self-test
   commit that touches any other file fails the job. `schema_version` and
   `counter` never change. Removing a workload's budget needs no line, and the
   job then fails while that workload is still measured. A pull request is
-  judged from its merge base, with the budget read there, and a push from the
-  previous tip of `main`; a push that creates `main`, a dispatched run and a
-  base with no budget document skip the raise check. The check's step summary
-  prints the budget re-recorded from the run's counts, the values a
-  deliberate raise takes.
+  judged from its merge base to its own head, with the budget read at both,
+  so a raise `main` took after the branch point is not charged to it, and a
+  push from the previous tip of `main`; a push that creates `main`, a
+  dispatched run and a base with no budget document skip the raise check.
+  The check's step summary prints the budget re-recorded from the run's
+  counts, the values a deliberate raise takes.
 - `ratchet push` runs when a `ci gate` run on a push to `main` succeeds and
   commits what that run staged, the coverage raise, the lowered perf budgets
   or both in one commit whose subject names them, onto freshly fetched `main`

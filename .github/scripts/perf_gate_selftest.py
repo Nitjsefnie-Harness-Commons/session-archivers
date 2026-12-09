@@ -75,9 +75,9 @@ def _self_test_documents():
 
 def _self_test_verdicts(scratch):
     head = _doc(workloads={'at': 10000, 'over': 10000, 'gone': 10000, 'broke': 10000})
-    rows = gate.compare({'at': 10100, 'over': 10101, 'new': 5}, {'broke'}, gate.budget(head)[0], Decimal('0.01'))
+    rows = gate.compare({'at': 10100, 'over': 10101, 'new': 5}, {'broke', 'lost'}, gate.budget(head)[0], Decimal('0.01'))
     assert rows == [('at', 10100, 10000, 'ok'), ('broke', None, 10000, 'failed to measure'), ('gone', None, 10000, 'missing'),
-                    ('new', 5, None, 'unbudgeted'), ('over', 10101, 10000, 'over budget')], rows
+                    ('lost', None, None, 'failed to measure'), ('new', 5, None, 'unbudgeted'), ('over', 10101, 10000, 'over budget')], rows
     assert gate.compare({'a': 10001}, set(), {'a': 10000}, Decimal('0'))[0][3] == 'over budget'
     summary = Path(scratch, 'summary.md')
     with _environ(GITHUB_STEP_SUMMARY=str(summary)):
@@ -124,15 +124,20 @@ def _self_test_raises():
                   [feat, commit('chore: raise\n\n' + '\n'.join(lines.splitlines()[1:]))], [feat], [commit('fix: x\n\nfeat: y\n', ['x']), raise_],
                   [feat, commit('chore: raise\n\n' + lines.replace(gate.BUDGET_FILE, '.github/other.json', 1))]):
         assert verdict(wrong) == 1, wrong
-    with contextlib.suppress(ValueError):
-        _quiet(gate.check, measured, head, _doc(counter='Ir'), [feat, raise_])
-        raise AssertionError('a malformed base budget was read')
+    for documents in ((head, _doc(counter='Ir')), (head, base, _doc(counter='Ir'))):
+        with contextlib.suppress(ValueError):
+            _quiet(gate.check, measured, documents[0], documents[1], [feat, raise_], *documents[2:])
+            raise AssertionError(f'a malformed document was read: {documents}')
+    merged = _doc(workloads={'a': 100, 'b': 120, 'gone': 50})
+    for raised_doc, code in ((base, 0), (None, 1)):
+        assert _quiet(gate.check, _counts({'a': 100, 'b': 120, 'gone': 50}), merged, base, [commit('fix: x\n', ['x'])], raised_doc)[0] == code
     removed = _doc(workloads={'a': 100})
     assert _quiet(gate.check, _counts({'a': 100}), removed, base, [commit('chore: drop gone\n')])[0] == 0
 
 
 def _self_test_git(scratch):
     repo, home = Path(scratch, 'repo'), Path(scratch, 'git-home')
+    declaration = f'Budget-Raise: {gate.BUDGET_FILE} workloads.b 10000 -> 12000'
     home.mkdir()
     with _environ(HOME=str(home), GIT_CONFIG_NOSYSTEM='1', GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@example.invalid',
                   GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@example.invalid'):
@@ -147,9 +152,16 @@ def _self_test_git(scratch):
         Path(repo, gate.BUDGET_FILE).parent.mkdir(parents=True)
         Path(repo, gate.BUDGET_FILE).write_text('{}', encoding='utf-8')
         git('add', '.')
-        git('commit', '-q', '-m', 'chore: raise', '-m', f'Budget-Raise: {gate.BUDGET_FILE} python 1 -> 2')
+        git('commit', '-q', '-m', 'chore: raise', '-m', declaration)
         found = [(c['files'], c['message']) for c in gate.commits_in('HEAD', repo)]
-    assert found == [([gate.BUDGET_FILE], f'chore: raise\n\nBudget-Raise: {gate.BUDGET_FILE} python 1 -> 2\n\n'), (['a.txt', 'b.txt'], 'feat(x): first\n\n')], found
+        for name, document in (('counts', _counts({'a': 10000, 'b': 12000})), ('merged', _doc(workloads={'a': 10000, 'b': 12000})), ('base', _doc())):
+            Path(scratch, f'{name}.json').write_text(json.dumps(document), encoding='utf-8')
+        cli = ['check', '--counts', str(Path(scratch, 'counts.json')), '--budget', str(Path(scratch, 'merged.json')),
+               '--base-budget', str(Path(scratch, 'base.json')), '--range']
+        with contextlib.chdir(repo):
+            codes = [_quiet(gate.main, cli + extra)[0] for extra in (['HEAD'], ['HEAD~1'], ['HEAD~1', '--head-budget', str(Path(scratch, 'base.json'))])]
+    assert found == [([gate.BUDGET_FILE], f'chore: raise\n\n{declaration}\n\n'), (['a.txt', 'b.txt'], 'feat(x): first\n\n')], found
+    assert codes == [0, 1, 0], codes
 
 
 def _self_test_measure(scratch):

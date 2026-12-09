@@ -516,24 +516,14 @@ def _glm_entries():
     """A GLM session whose user text quotes a claude model id — exactly the
     shape a naive substring scan misclassifies, so the suite pins it."""
     user_text = 'which is better, "model":"claude-opus-5" or GLM?'
-    return [
-        {"type": "user",
-         "message": {"role": "user", "content": user_text}},
-        {"type": "assistant",
-         "message": {"role": "assistant", "model": "glm-5.3-flash",
-                     "content": [{"type": "text", "text": "GLM."}]}},
-    ]
+    return [{"type": "user", "message": {"role": "user", "content": user_text}},
+            {"type": "assistant", "message": {"role": "assistant", "model": "glm-5.3-flash", "content": [{"type": "text", "text": "GLM."}]}}]
 
 
 def _claude_entries():
     user_text = 'my other sessions run on "model":"glm-5.3-flash"'
-    return [
-        {"type": "user",
-         "message": {"role": "user", "content": user_text}},
-        {"type": "assistant",
-         "message": {"role": "assistant", "model": "claude-opus-5",
-                     "content": [{"type": "text", "text": "Claude."}]}},
-    ]
+    return [{"type": "user", "message": {"role": "user", "content": user_text}},
+            {"type": "assistant", "message": {"role": "assistant", "model": "claude-opus-5", "content": [{"type": "text", "text": "Claude."}]}}]
 
 
 def _session_body(entries):
@@ -634,27 +624,15 @@ def test_claude_skips_an_orphan_dir_with_no_transcript(tmp):
     assert any("no model recorded" in line for line in said)
 
 
-def _local_entries():
-    return [
-        {"type": "user", "message": {"role": "user", "content": "hi"}},
-        {"type": "assistant",
-         "message": {"role": "assistant", "model": "bonsai-2-27b",
-                     "content": [{"type": "text", "text": "hello"}]}},
-    ]
-
-
 def test_claude_files_glm_local_and_openrouter_transcripts_into_their_buckets(tmp):
     projects = Path(tmp) / "projects"
-    for uuid, entries in (("zz01-glm", _glm_entries()),
-                          ("zz05-local", _local_entries()),
-                          ("oo00-openrouter", _openrouter_entries())):
+    for uuid, entries in (("zz01-glm", _glm_entries()), ("zz05-local", _entries("bonsai-2-27b")), ("oo00-openrouter", _openrouter_entries())):
         _write(projects / "p" / f"{uuid}.jsonl", _session_body(entries))
         _write(projects / "p" / uuid / "tasks.json", "{}")
     dest, zai, client, zai_client, said = _dests()
     local, local_client = _route(_LOCAL_BUCKET, said)
     openrouter, openrouter_client = _route(_OPENROUTER_BUCKET, said)
-    assert _claude_walk(tmp, dest, zai, _cutoff(1), local_dest=local,
-                        openrouter_dest=openrouter) == (6, 0, 0, 0)
+    assert _claude_walk(tmp, dest, zai, _cutoff(1), local_dest=local, openrouter_dest=openrouter) == (6, 0, 0, 0)
     for uuid, bucket in (("zz01-glm", zai_client), ("zz05-local", local_client),
                          ("oo00-openrouter", openrouter_client)):
         assert sorted(bucket.objects) == [f"p/{uuid}/data/tasks.json.xz",
@@ -666,13 +644,9 @@ def _openrouter_entries():
     """A session served through OpenRouter's Anthropic-compatible endpoint:
     every assistant entry carries a `gen-` message id, and the model id names
     OpenRouter's catalog rather than the serving provider."""
-    return [
-        {"type": "user", "message": {"role": "user", "content": "hi"}},
-        {"type": "assistant",
-         "message": {"role": "assistant", "model": "stealth/space-bunny-alpha",
-                     "id": "gen-1758000000-abc123",
-                     "content": [{"type": "text", "text": "hello"}]}},
-    ]
+    return [{"type": "user", "message": {"role": "user", "content": "hi"}},
+            {"type": "assistant", "message": {"role": "assistant", "model": "stealth/space-bunny-alpha", "id": "gen-1758000000-abc123",
+                                              "content": [{"type": "text", "text": "hello"}]}}]
 
 
 def test_claude_files_an_openrouter_and_claude_session_into_both_buckets(tmp):
@@ -681,22 +655,15 @@ def test_claude_files_an_openrouter_and_claude_session_into_both_buckets(tmp):
     entries around it."""
     projects = Path(tmp) / "projects"
     uuid = "oo01-mixed"
-    entries = [
-        {"type": "user", "message": {"role": "user", "content": "hi"}},
-        {"type": "assistant",
-         "message": {"role": "assistant", "model": "claude-opus-5",
-                     "id": "msg_01abc",
-                     "content": [{"type": "text", "text": "hello"}]}},
-        {"type": "assistant",
-         "message": {"role": "assistant", "model": "stealth/space-bunny-alpha",
-                     "id": "gen-1758000000-abc123",
-                     "content": [{"type": "text", "text": "hello"}]}},
-    ]
+    entries = [{"type": "user", "message": {"role": "user", "content": "hi"}},
+               {"type": "assistant", "message": {"role": "assistant", "model": "claude-opus-5", "id": "msg_01abc",
+                                                 "content": [{"type": "text", "text": "hello"}]}},
+               {"type": "assistant", "message": {"role": "assistant", "model": "stealth/space-bunny-alpha", "id": "gen-1758000000-abc123",
+                                                 "content": [{"type": "text", "text": "hello"}]}}]
     _write(projects / "p" / f"{uuid}.jsonl", _session_body(entries))
     dest, zai, client, zai_client, said = _dests()
     openrouter, openrouter_client = _route(_OPENROUTER_BUCKET, said)
-    assert _claude_walk(tmp, dest, zai, _cutoff(1),
-                        openrouter_dest=openrouter) == (2, 0, 0, 0)
+    assert _claude_walk(tmp, dest, zai, _cutoff(1), openrouter_dest=openrouter) == (2, 0, 0, 0)
     assert f"p/{uuid}/{uuid}.jsonl.xz" in client.objects
     assert f"p/{uuid}/{uuid}.jsonl.xz" in openrouter_client.objects
     assert zai_client.objects == {}
@@ -871,7 +838,7 @@ def test_claude_main_files_each_provider_into_its_own_bucket(tmp):
     projects = Path(tmp) / "projects"
     _write(projects / "p" / "glm-session.jsonl", _session_body(_glm_entries()))
     _write(projects / "p" / "cc-session.jsonl", _session_body(_claude_entries()))
-    _write(projects / "p" / "gguf-session.jsonl", _session_body(_local_entries()))
+    _write(projects / "p" / "gguf-session.jsonl", _session_for("bonsai-2-27b"))
     _write(projects / "p" / "or-session.jsonl", _session_body(_openrouter_entries()))
     client, zai_client, local_client, openrouter_client = (
         _util.FakeS3(bucket) for bucket in (_BUCKET, _ZAI_BUCKET, _LOCAL_BUCKET,

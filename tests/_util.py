@@ -6,6 +6,7 @@ Stdlib and pytest only, and OS-agnostic: these suites run on Linux, macOS and
 Windows in CI, and a POSIX-only assumption here would be a platform failure
 reported as a test failure.
 """
+import hashlib
 import importlib
 import os
 import sys
@@ -95,13 +96,15 @@ class FakeS3:
     `fail_gets` / `fail_puts` / `fail_deletes` hold keys whose operation
     raises, and `fail_page` the number of the list page that does, so the
     error branches -- which log and count a failure -- are reachable. `pages`
-    counts the list pages served, `heads` the keys a HEAD asked for.
+    counts the list pages served, `heads` the keys a HEAD asked for. A read
+    returns R2's ETag, a put takes R2's `IfMatch` / `IfNoneMatch: *` and
+    raises where R2 answers 412, and `conditioned` lists the conditional puts.
     """
 
     def __init__(self, bucket="test-bucket", page_size=2):
         self.bucket = bucket
         self.objects = {}
-        self.puts, self.deletes, self.heads, self.pages = [], [], [], 0
+        self.puts, self.deletes, self.heads, self.pages, self.conditioned = [], [], [], 0, []
         self.fail_gets, self.fail_puts, self.fail_deletes, self.fail_page = set(), set(), set(), 0
         self._page_size = page_size
 
@@ -109,13 +112,16 @@ class FakeS3:
         if bucket != self.bucket:
             raise AssertionError(f"wrong bucket: {bucket!r}")
 
+    def _etag(self, key):  # a single-part object's: the MD5 of its bytes
+        return f'"{hashlib.md5(self.objects[key], usedforsecurity=False).hexdigest()}"' if key in self.objects else None
+
     def get_object(self, Bucket, Key):
         self._check_bucket(Bucket)
         if Key not in self.objects or Key in self.fail_gets:
             # R2 raises a generic ClientError here, not S3's NoSuchKey -- the
             # code only ever catches Exception, so the type is free.
             raise KeyError(Key)
-        return {"Body": _Body(self.objects[Key])}
+        return {"Body": _Body(self.objects[Key]), "ETag": self._etag(Key)}
 
     def head_object(self, Bucket, Key):
         self._check_bucket(Bucket)
@@ -123,16 +129,22 @@ class FakeS3:
         body = self.get_object(Bucket=Bucket, Key=Key)["Body"].read()
         return {"ContentLength": len(body)}
 
-    def put_object(self, Bucket, Key, Body):
+    def put_object(self, Bucket, Key, Body, IfMatch=None, IfNoneMatch=None):
         self._check_bucket(Bucket)
         if Key in self.fail_puts:
             raise RuntimeError(f"put refused: {Key}")
+        if IfMatch == "*" or IfNoneMatch not in (None, "*"):
+            raise AssertionError(f"unmodelled condition: {IfMatch!r} {IfNoneMatch!r}")
+        if IfMatch not in (None, self._etag(Key)) or (IfNoneMatch and Key in self.objects):
+            raise RuntimeError(f"precondition failed: {Key}")
         # A file is read in chunks from where it stands and left open, as botocore does.
         data = b"".join(iter(lambda: Body.read(1 << 16), b"")) if hasattr(Body, "read") else Body
         if not isinstance(data, bytes):
             raise AssertionError(f"Body must be bytes or a binary file, got {type(Body).__name__}")
         self.objects[Key] = data
         self.puts.append(Key)
+        if IfMatch or IfNoneMatch:
+            self.conditioned.append((Key, IfMatch, IfNoneMatch))
 
     def delete_object(self, Bucket, Key):
         self._check_bucket(Bucket)

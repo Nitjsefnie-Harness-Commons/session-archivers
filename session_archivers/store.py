@@ -236,6 +236,8 @@ class Store:
         self._loaded = {}
         # Keys a dry run reported it would upload; never filled in a real run.
         self._planned = set()
+        # The put condition holding each form `stored` read to what it read.
+        self._unchanged = {}
 
     # --- inventory and manifest ---------------------------------------------
 
@@ -276,7 +278,7 @@ class Store:
         # A key past the last listed would add a page the whole listing pays.
         if self._truncated and key > self._last:
             self.whole_inventory()
-        self.client.put_object(Bucket=self.bucket, Key=key, Body=body)
+        self.client.put_object(Bucket=self.bucket, Key=key, Body=body, **self._unchanged.get(key, {}))
         self.remote[key] = len(body) if size is None else size
 
     def load_manifest(self):
@@ -298,16 +300,21 @@ class Store:
         return self.manifest
 
     def stored(self, key):
-        '''The content of each form of `key` the bucket holds, `.xz` inflated.
-        Raises when it cannot list the bucket whole or read a listed form.'''
+        '''The content of each form of `key` the bucket holds, `.xz` inflated;
+        a later put over a form fails unless it still holds what was read
+        (R2 checks as the write commits). Raises when it cannot list the
+        bucket whole or read a listed form.'''
         remote = self.whole_inventory()
         if remote is None:
             raise RuntimeError(f'bucket {self.bucket!r} not listed whole')
         contents = []
         # shortcut: each form is held whole in memory; stream it if history files can grow large.
         for form in _stored_forms(key):
+            self._unchanged[form] = {'IfNoneMatch': '*'}
             if form in remote:
-                body = self.client.get_object(Bucket=self.bucket, Key=form)['Body'].read()
+                got = self.client.get_object(Bucket=self.bucket, Key=form)
+                self._unchanged[form] = {'IfMatch': got['ETag']}
+                body = got['Body'].read()
                 contents.append(lzma.decompress(body) if form.endswith('.xz') else body)
         return contents
 

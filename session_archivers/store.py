@@ -369,7 +369,7 @@ class Store:
 
     def preview(self, key, size, sig):
         '''Only text is always xz; any other form is decided by compressing,
-        which a preview skips.'''
+        which a preview skips. An `.xz` or unsigned key is stored as it is.'''
         self._planned.add(key)
         if sig is None or key.endswith('.xz'):
             self.log(f'  DRY upload {key} ({size:,} B)')
@@ -401,9 +401,9 @@ class Store:
     # --- storage forms -------------------------------------------------------
 
     def put_form(self, key, body, size, sig, twin=None):
-        '''Put the binary file `body`, from its start, as `key`, signed `sig`,
-        and drop `twin`, the other form. An `.xz` key goes as on disk, never
-        double-wrapped; so does the unsigned manifest, written every time.'''
+        '''Put the binary file `body`, from its start, as `key`; sign it with
+        `sig` unless None, and drop `twin`, the other form, if given. Called
+        by uploads.upload_file_to, which chooses the form.'''
         body.seek(0)
         self._put(key, body, size)
         if sig is not None:

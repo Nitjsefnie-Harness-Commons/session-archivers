@@ -23,9 +23,9 @@ so a dashboard reads all three the same way. That half lives here:
                    local (a local inference server), claude (Anthropic) or
                    openrouter (OpenRouter's Anthropic-compatible endpoint).
 
-Those two were three identical copies until 1.1.0, as standalone scripts
-copied onto a machine one file at a time. Installed as one package, the
-copies bought only three places for a fix to land in two of.
+store.py and runtime.py were three identical copies until 1.1.0, as scripts
+copied one file at a time. Installed as one package, the copies bought only
+three places for a fix to land in two of.
 
 They were extracted from the agent-harness-bundle, where they ran only on
 whichever machine last exercised them by hand. Here CI runs their suite on

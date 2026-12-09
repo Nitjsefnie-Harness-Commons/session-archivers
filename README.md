@@ -125,7 +125,10 @@ name, the thread id in any other's), so a rollout that stays on disk, in
 `archived_sessions/` or kept for any reason, keeps that one too, with its
 thread and the rollout it names in turn, logged as kept because a rollout on
 disk reads it as its history base. Not the reverse: a stale fork is deleted
-while the rollout it names stays. After
+while the rollout it names stays. A run whose Python cannot read a
+`.jsonl.zst` (one built without `compression.zstd`) cannot tell which rollout
+it names, so that run keeps every rollout it would delete and logs why; one that will not inflate
+names none, as Codex cannot read it either. After
 the rollout pass it also prunes `~/.codex/thread_history_1.sqlite`, Codex's
 rebuildable projection of the rollouts. Codex cannot read a thread's rows
 there once the rollout is gone, and nothing else deletes them. The prune keeps

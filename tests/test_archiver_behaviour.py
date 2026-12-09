@@ -23,6 +23,7 @@ Nothing here touches the network, and nothing here needs a client.
 # contract, and it is what these tests pin.
 import json
 import os
+from compression import zstd
 from pathlib import Path
 from unittest import mock
 
@@ -143,6 +144,19 @@ def test_retiring_keeps_what_a_staying_rollout_reads_newest_first_dry_run_too(tm
         gone = {name for name, _, ready in rollouts if ready == "r" and not dry} - {name for _, name, *_ in lines}
         assert (deleted, {name for name, path in paths.items() if not path.exists()}) == (len(gone), gone), n
         assert said == [said_as[kind].format(*(paths[name] for name in names)) for kind, *names in lines], n
+
+
+def test_retiring_keeps_every_stale_rollout_while_this_python_cannot_read_a_head_codex_can(tmp):
+    """A .zst fork read without compression.zstd may name any base, so none goes; with nothing ready no
+    head is read. A .zst that will not inflate names none (the garbage row above)."""
+    fork = _util.write(Path(tmp) / "rollout-2026-08-21T10-00-00-2-2-2-2-2.jsonl.zst", zstd.compress((json.dumps(
+        {"type": "session_meta", "payload": {"session_id": "2-2-2-2-2", "cwd": "/p"} | _history("1-1-1-1-1")}) + "\n").encode()))
+    base, said = _util.write(Path(tmp) / "rollout-2026-08-20T10-00-00-1-1-1-1-1.jsonl", "{}\n"), []
+    with mock.patch.object(_CODEX, "_zstd", side_effect=ImportError("no zstd")) as no_zstd:
+        runs = [_CODEX._retire_threads(_STORE.Store(_util.FakeS3("b"), "b", said.append, False), ready, [base, fork])
+                for ready in ([], [base])]
+    assert (runs, base.exists(), no_zstd.call_count) == ([0, 0], True, 1), said
+    assert said == [f"  kept every stale rollout this run, as {fork} may name one as its history base: no zstd"]
 
 
 # --- session_meta reading ---------------------------------------------------

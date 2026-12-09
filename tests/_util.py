@@ -18,9 +18,7 @@ import pytest
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = str(_PROJECT_ROOT / "session_archivers")
-"""The package directory. The suites load an archiver by path rather than by
-import so that a broken `__init__` cannot mask an archiver defect as an
-ImportError."""
+"""The package directory."""
 
 CLAUDE = os.path.expanduser("~/.claude")
 
@@ -30,7 +28,7 @@ def script(name):
 
 
 def load(path, name=None):
-    """Import an archiver by path without running its __main__ block."""
+    """Import a file by path without running its __main__ block."""
     name = name or ("mod_" + os.path.splitext(os.path.basename(path))[0]
                     .replace("-", "_"))
     spec = importlib.util.spec_from_file_location(name, path)
@@ -42,14 +40,10 @@ def load(path, name=None):
 def load_package_module(name):
     """Import `session_archivers.<name>` as part of its package.
 
-    `load()` above deliberately imports by PATH, so a broken __init__ cannot
-    disguise a parser defect as an ImportError. That is not available here:
-    these modules do `from .settings import ...`, and a relative import has
-    no parent package when the file is loaded standalone.
-
-    So this one goes through the package, with the repo root on sys.path so
-    it resolves from the checkout rather than from whatever happens to be
-    installed.
+    These modules do `from .settings import ...`, and a relative import has
+    no parent package when the file is loaded by path (`load()`). So this
+    goes through the package, with the repo root on sys.path so it resolves
+    from the checkout rather than from whatever happens to be installed.
     """
     root = str(_PROJECT_ROOT)
     if root not in sys.path:

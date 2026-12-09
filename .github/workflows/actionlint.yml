@@ -10,8 +10,7 @@ name: actionlint
 #   actionlint — is this workflow WELL-FORMED? Schema, expression syntax,
 #   context availability (`github.event.review` on a push event),
 #   `runs-on` labels, and shellcheck over every `run:` block, which is where
-#   most real bugs live. It found `for i in $(seq 1 30)` with an unused `i`
-#   in tests.yml on its first run here.
+#   most real bugs live.
 #
 #   zizmor — is this workflow SAFE? Script injection through `${{ }}` in a
 #   `run:` block, over-broad `permissions:`, credential persistence after
@@ -25,9 +24,9 @@ name: actionlint
 # other gate is a supply-chain position worth defending.
 #
 # Suppressions belong at the offending line as a `# zizmor: ignore[rule]`
-# comment WITH a justification (see eslint.yml), never as a raised
-# --min-severity here: a threshold silences the next finding too, and the
-# next one is the one nobody has thought about yet.
+# comment WITH a justification, never as a raised --min-severity here: a
+# threshold silences the next finding too, and the next one is the one
+# nobody has thought about yet.
 
 on:
   workflow_call:

@@ -1,12 +1,11 @@
 name: types
 
-# pyright over the shipped package. The suites are excluded in
-# pyrightconfig.json: they load their target by path and reach into module
-# internals on purpose, which a type checker can only ever call an error.
+# pyright over the shipped package: pyrightconfig.json includes only
+# session_archivers, so the suites are not checked.
 #
-# pythonPlatform is "All" rather than the runner's: these parsers read
-# Windows-spelled paths on a Linux box and vice versa, and the branches for
-# each are guarded at runtime, not by the platform the check happens to run on.
+# pythonPlatform is "All" rather than the runner's: the archivers run on
+# Windows, Linux and macOS, and the branches for each are guarded at runtime,
+# not by the platform the check happens to run on.
 #
 # The one runtime dependency, boto3, installs with `.` below.
 

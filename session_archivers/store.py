@@ -20,8 +20,10 @@ three, and lives here and in uploads.py. What the destination guarantees:
     dependency, because lzma is stdlib.
   * The MANIFEST is per machine, `manifests/<machine-hash>.json`, plain JSON,
     never compressed. It records `{store_key: [mtime_ns, size]}`, the local
-    file's signature when it was stored, for every object an upload stores in
-    any form (the manifest itself excepted). A remote size cannot decide
+    file's signature when it was stored, for every object `upload_file` or
+    `upload_dir` stores in any form (the manifest itself excepted);
+    `upload_bytes`, which stores markers and kept prompt history, signs
+    nothing. A remote size cannot decide
     "already uploaded, unchanged": a compressed object's size is not the
     file's, and a plain one of the same size can hold older bytes. So an
     object counts as current, for skipping an upload and for `holds`, only
@@ -302,6 +304,7 @@ class Store:
         if remote is None:
             raise RuntimeError(f'bucket {self.bucket!r} not listed whole')
         contents = []
+        # shortcut: each form is held whole in memory; stream it if history files can grow large.
         for form in _stored_forms(key):
             if form in remote:
                 body = self.client.get_object(Bucket=self.bucket, Key=form)['Body'].read()

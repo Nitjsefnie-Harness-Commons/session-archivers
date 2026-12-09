@@ -1572,38 +1572,71 @@ def test_kimi_deletes_stale_user_history_stored_past_the_first_page(tmp):
     assert not any(_KEPT in line for line in said), said
 
 
-def test_kimi_user_history_upload_failure_keeps_the_local_file(tmp):
-    hist = Path(tmp) / "user-history"
-    stale = _write(hist / "h.jsonl", "{}\n", days_old=10)
-    dest, client, said = _dest()
-    client.fail_puts.add("user-history/h.jsonl.xz")
-    with sandbox(_KIMI, USER_HISTORY_DIR=hist):
-        assert _KIMI.archive_user_history(dest, _cutoff()) == (0, 0, 1)
-    assert stale.exists()
-    assert any("upload failed" in line for line in said)
-
-
-def test_kimi_user_history_dry_run_keeps_the_stale_file(tmp):
-    hist = Path(tmp) / "user-history"
-    stale = _write(hist / "h.jsonl", "{}\n", days_old=10)
-    dest, client, said = _dest(dry_run=True)
-    with sandbox(_KIMI, USER_HISTORY_DIR=hist):
-        assert _KIMI.archive_user_history(dest, _cutoff()) == (1, 1, 0)
-    assert client.puts == []
-    assert stale.exists()
-    assert any("DRY rm " in line for line in said)
-
-
 def test_kimi_user_history_keeps_a_file_whose_upload_was_silently_skipped(tmp):
     hist = Path(tmp) / "user-history"
     stale = _write(hist / "h.jsonl", "{}\n", days_old=10)
     dest, client, said = _skipping_dest("h.jsonl")
     with sandbox(_KIMI, USER_HISTORY_DIR=hist):
         assert _KIMI.archive_user_history(dest, _cutoff()) == (0, 0, 0)
-    assert dest.skipped == ["user-history/h.jsonl"]
+    assert dest.skipped == ["user-history/h.jsonl"] * 2  # asked before the keep step, then the upload
     assert client.objects == {}
     assert stale.exists()
     assert any(_KEPT in line and str(stale) in line for line in said), said
+
+
+_OLD, _NEW, _HKEY = b'{"content": "old"}\n', b'{"content": "new"}\n', "user-history/h.jsonl.xz"
+_KEPT_OLD = f"user-history/h/{hashlib.sha256(_OLD).hexdigest()}.jsonl.xz"
+
+
+def test_kimi_user_history_keeps_what_the_next_file_of_its_name_does_not_extend(tmp):
+    """Run 1 stores and deletes a stale file; the next one there goes over the key after the archived
+    content, unless it starts with that, kept once: a retry finds it listed and stores only the file."""
+    for n, new in enumerate((_NEW, b"", _OLD + _NEW)):
+        entry = _write(Path(tmp) / str(n) / "h.jsonl", _OLD, days_old=10)
+        dest, client, _ = _dest()
+        kept = {} if new.startswith(_OLD) else {_KEPT_OLD: _OLD}
+        with sandbox(_KIMI, USER_HISTORY_DIR=entry.parent):
+            assert _KIMI.archive_user_history(dest, _cutoff()) == (1, 1, 0) and not entry.exists()
+            _write(entry, new)
+            client.fail_puts.add(_HKEY)
+            assert _KIMI.archive_user_history(dest, _cutoff()) == (len(kept), 0, 1)
+            client.fail_puts.clear()
+            assert _KIMI.archive_user_history(dest, _cutoff()) == (1, 0, 0)
+        assert ({k: lzma.decompress(v) for k, v in client.objects.items()}, client.puts) == ({_HKEY: new, **kept}, [_HKEY, *kept, _HKEY]), new
+
+
+def test_kimi_user_history_keeps_a_plain_form_before_dropping_it_and_a_dry_run_keeps_nothing(tmp):
+    plain = _HKEY.removesuffix(".xz")
+    for dry_run, puts, deletes in ((True, [], []), (False, [_KEPT_OLD, _HKEY], [plain])):
+        stale = _write(Path(tmp) / str(dry_run) / "h.jsonl", _NEW, days_old=10)
+        dest, client, said = _dest(dry_run)
+        client.objects[plain] = _OLD
+        dest.inventory()
+        with sandbox(_KIMI, USER_HISTORY_DIR=stale.parent):
+            assert _KIMI.archive_user_history(dest, _cutoff()) == (2, 1, 0)
+        assert (client.puts, client.deletes, stale.exists()) == (puts, deletes, dry_run), dry_run
+        assert dry_run or {k: lzma.decompress(v) for k, v in client.objects.items()} == {_HKEY: _NEW, _KEPT_OLD: _OLD}
+        assert not dry_run or f"  DRY rm {stale}" in said and any(line.startswith(f"  DRY upload {_KEPT_OLD} (") for line in said), said
+
+
+def test_kimi_user_history_uploads_nothing_over_what_it_could_not_read_or_keep(tmp):
+    """Each fails closed: one failure naming the file, the key's object as it was, the file kept."""
+    for n, (refuse, err, kept) in enumerate((
+            (lambda c: setattr(c, "fail_page", 2), "bucket 'test-bucket' not listed whole", []),
+            (lambda c: c.fail_gets.add(_HKEY), repr(_HKEY), []),
+            (lambda c: c.objects.update({_HKEY: b"not xz"}), "Input format not supported by decoder", []),
+            (lambda c: c.fail_puts.add(_KEPT_OLD), f"put refused: {_KEPT_OLD}", []),
+            (lambda c: c.fail_puts.add(_HKEY), f"put refused: {_HKEY}", [_KEPT_OLD]))):
+        stale = _write(Path(tmp) / str(n) / "h.jsonl", _NEW, days_old=10)
+        dest, client, said = _dest()
+        client.objects = {"sessions/a": b"", "sessions/b": b"", _HKEY: lzma.compress(_OLD)}
+        dest.inventory()
+        refuse(client)
+        held = client.objects[_HKEY]
+        with sandbox(_KIMI, USER_HISTORY_DIR=stale.parent):
+            assert _KIMI.archive_user_history(dest, _cutoff()) == (len(kept), 0, 1), err
+        assert [line for line in said if line.startswith("upload failed")] == [f"upload failed: user-history={stale} err={err}"], said
+        assert (client.objects[_HKEY], client.puts, stale.exists()) == (held, kept, True), err
 
 
 def _kimi_code_session(kc, bucket, session, workdir=None):

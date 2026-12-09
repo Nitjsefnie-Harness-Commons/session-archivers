@@ -32,6 +32,7 @@ three, and lives here and in uploads.py. What the destination guarantees:
 import contextlib
 import hashlib
 import json
+import lzma
 import os
 import secrets
 import socket
@@ -214,10 +215,11 @@ class Store:
     for the whole run.
 
     A list page is a Class A request: a run lists one, the rest only for a
-    delete gate, a stale twin or a write past the last key listed. Till then a
-    signature alone counts only past it, where `_size` is a Class B HEAD; the
-    lock keeps what a run listed true. R2 answers a missing key with a generic
-    error, not NoSuchKey, so a failed HEAD reads as absent, unlogged.
+    delete gate, a stale twin, `stored` or a write past the last key listed.
+    Till then a signature alone counts only past it, where `_size` is a Class
+    B HEAD; the lock keeps what a run listed true. R2 answers a missing key
+    with a generic error, not NoSuchKey, so a failed HEAD reads as absent,
+    unlogged.
     '''
 
     def __init__(self, client, bucket, log, dry_run=False):
@@ -292,6 +294,19 @@ class Store:
                 break
         self._loaded = dict(self.manifest)
         return self.manifest
+
+    def stored(self, key):
+        '''The content of each form of `key` the bucket holds, `.xz` inflated.
+        Raises when it cannot list the bucket whole or read a listed form.'''
+        remote = self.whole_inventory()
+        if remote is None:
+            raise RuntimeError(f'bucket {self.bucket!r} not listed whole')
+        contents = []
+        for form in _stored_forms(key):
+            if form in remote:
+                body = self.client.get_object(Bucket=self.bucket, Key=form)['Body'].read()
+                contents.append(lzma.decompress(body) if form.endswith('.xz') else body)
+        return contents
 
     def save_manifest(self):
         '''Write this machine's manifest if the run changed it, a dry run

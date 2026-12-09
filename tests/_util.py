@@ -92,17 +92,17 @@ class FakeS3:
     handed, so a test that expected one archiver's bucket and got another's
     fails here rather than passing quietly.
 
-    `fail_puts` / `fail_deletes` hold keys whose operation raises, and
-    `fail_page` the number of the list page that does, so the error branches
-    -- which log and count a failure -- are reachable. `pages` counts the
-    list pages served, `heads` the keys a HEAD asked for.
+    `fail_gets` / `fail_puts` / `fail_deletes` hold keys whose operation
+    raises, and `fail_page` the number of the list page that does, so the
+    error branches -- which log and count a failure -- are reachable. `pages`
+    counts the list pages served, `heads` the keys a HEAD asked for.
     """
 
     def __init__(self, bucket="test-bucket", page_size=2):
         self.bucket = bucket
         self.objects = {}
         self.puts, self.deletes, self.heads, self.pages = [], [], [], 0
-        self.fail_puts, self.fail_deletes, self.fail_page = set(), set(), 0
+        self.fail_gets, self.fail_puts, self.fail_deletes, self.fail_page = set(), set(), set(), 0
         self._page_size = page_size
 
     def _check_bucket(self, bucket):
@@ -111,7 +111,7 @@ class FakeS3:
 
     def get_object(self, Bucket, Key):
         self._check_bucket(Bucket)
-        if Key not in self.objects:
+        if Key not in self.objects or Key in self.fail_gets:
             # R2 raises a generic ClientError here, not S3's NoSuchKey -- the
             # code only ever catches Exception, so the type is free.
             raise KeyError(Key)

@@ -9,7 +9,8 @@ Behaviour per run:
    ~/.kimi/logs/*, ~/.kimi/telemetry/*
 3. For every session under ~/.kimi/sessions/<session_hash>/<uuid>/:
    upload every file, then delete locally if the wire.jsonl mtime > DAYS.
-4. Archive ~/.kimi/user-history/<session_hash>.jsonl files.
+4. Archive ~/.kimi/user-history/<session_hash>.jsonl files, keeping first any
+   stored content they do not extend.
 5. Archive ~/.kimi-code/sessions/<wd_slug_hash>/<session-id>/ files,
    mapping agents/main/wire.jsonl -> sessions/<hash>/<uuid>/wire.jsonl and
    agents/<agent-N>/wire.jsonl -> sessions/<hash>/<uuid>/subagents/<agent-N>/wire.jsonl.
@@ -34,6 +35,7 @@ Exit code: 1 if `failures=` > 0 or the run raised, else 0.
 
 import argparse
 import hashlib
+import io
 import json
 import re
 import shutil
@@ -42,6 +44,7 @@ from pathlib import Path
 
 from . import __version__, runtime, store
 from .settings import setting
+from .uploads import _signature, compress
 
 BUCKET = setting('R2_BUCKET_KIMI', 'kimi')
 
@@ -329,8 +332,22 @@ def archive_sessions(dest, cutoff):
     return n_uploaded, n_deleted, n_failed
 
 
+def _keep_replaced(dest, path, key):
+    if not dest.needs(key, _signature(path.stat())):
+        return
+    for content in dest.stored(key):
+        with open(path, 'rb') as local:
+            if local.read(len(content)) == content:
+                continue
+        packed = io.BytesIO()
+        compress(io.BytesIO(content), packed)
+        name = f'{key.removesuffix(".jsonl")}/{hashlib.sha256(content).hexdigest()}.jsonl.xz'
+        yield int(dest.upload_bytes(packed.getvalue(), name))
+
+
 def archive_user_history(dest, cutoff):
-    '''Archive ~/.kimi/user-history/<session_hash>.jsonl.'''
+    '''Archive ~/.kimi/user-history/<session_hash>.jsonl; a stored content it
+    does not start with is kept by its sha256 first, or it is not uploaded.'''
     n_uploaded = n_deleted = n_failed = 0
 
     if not USER_HISTORY_DIR.is_dir():
@@ -341,6 +358,8 @@ def archive_user_history(dest, cutoff):
             continue
         key = f'user-history/{entry.stem}.jsonl'
         try:
+            for stored in _keep_replaced(dest, entry, key):
+                n_uploaded += stored
             if dest.upload_file(entry, key):
                 n_uploaded += 1
         except Exception as e:

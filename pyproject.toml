@@ -20,8 +20,9 @@ classifiers = [
 # boto3 is the one real dependency: the destination is S3-compatible object
 # storage and hand-rolling SigV4 to avoid it would be a worse trade. Everything
 # else here is stdlib, because these run from cron and Task Scheduler where a
-# missing import is a 3am failure nobody is watching.
-dependencies = ["boto3"]
+# missing import is a 3am failure nobody is watching. The floor is the first
+# release whose PutObject takes `IfMatch`, which the prompt-history upload sends.
+dependencies = ["boto3>=1.35.69"]
 
 [project.urls]
 Homepage = "https://github.com/Nitjsefnie-Harness-Commons/session-archivers"

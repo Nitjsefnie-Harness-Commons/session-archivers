@@ -233,15 +233,15 @@ class Store:
     '''One archiver's view of the bucket for the length of one run.
 
     Holds the four things every upload needs — the client, the bucket, the
-    inventory snapshot and the manifest — so they stop being four arguments
-    threaded through every call. `dry_run` is in here for the same reason: it
-    is fixed for the whole run.
+    inventory and the manifest — so they stop being four arguments threaded
+    through every call. `dry_run` is in here for the same reason: it is fixed
+    for the whole run.
 
-    The inventory is a snapshot, taken once. That is safe because the
-    single-instance lock guarantees no concurrent writer, and it is the point:
-    one list beats N HEADs, and on R2 a missing key raises a generic
-    ClientError rather than S3's NoSuchKey, which made the old head-based
-    check log a spurious error for every first-time upload.
+    A list page is a Class A request: a run lists one, and the rest only once
+    a delete gate or a stale twin needs the whole bucket. Till then an upload
+    trusts its signature and one key is a Class B HEAD; the single-instance
+    lock keeps what a run listed true. R2 answers a missing key with a generic
+    ClientError, not S3's NoSuchKey, so a failed HEAD reads as absent, unlogged.
     '''
 
     def __init__(self, client, bucket, log, dry_run=False):
@@ -251,6 +251,7 @@ class Store:
         self.log = log
         self.dry_run = dry_run
         self.remote = {}
+        self._pages, self._truncated = iter(()), False
         self.manifest = {}
         self._loaded = {}
         # Keys a dry run reported it would upload; never filled in a real run.
@@ -259,14 +260,31 @@ class Store:
     # --- inventory and manifest ---------------------------------------------
 
     def inventory(self):
-        '''Page through the whole bucket once; fill and return {key: size}.'''
-        remote = {}
+        '''List the bucket's first page into {key: size}, and return it.'''
+        self.remote = {}
         paginator = self.client.get_paginator('list_objects_v2')
-        for page in paginator.paginate(Bucket=self.bucket):
-            for obj in page.get('Contents', []):
-                remote[obj['Key']] = obj['Size']
-        self.remote = remote
-        return remote
+        self._pages = iter(paginator.paginate(Bucket=self.bucket))
+        self._take(next(self._pages))
+        return self.remote
+
+    def whole_inventory(self):
+        '''`inventory` with every page, each listed once; raises after a failed one.'''
+        while self._truncated:
+            self._take(next(self._pages))
+        return self.remote
+
+    def _take(self, page):
+        for obj in page.get('Contents', []):
+            # A later page never replaces the size this run's own write set.
+            self.remote.setdefault(obj['Key'], obj['Size'])
+        self._truncated = page.get('IsTruncated', False)
+
+    def _size(self, key):
+        '''`key`'s stored size, None if absent: a HEAD while it may be unlisted.'''
+        if key not in self.remote and self._truncated:
+            with contextlib.suppress(Exception):
+                self.remote[key] = self.client.head_object(Bucket=self.bucket, Key=key)['ContentLength']
+        return self.remote.get(key)
 
     def load_manifest(self):
         '''Fetch this machine's manifest. Absent (first run) or unreadable →
@@ -288,21 +306,22 @@ class Store:
 
     def save_manifest(self):
         '''Write this machine's manifest if the run changed it (a dry run: if
-        it planned an upload) or the inventory holds the legacy-named one,
-        then delete that: after the write, so a failed write loses no entries.'''
+        it planned an upload) or the bucket holds the legacy-named one, then
+        delete that: after the write, so a failed write loses no entries.'''
         key = manifest_key(self.dry_run)
         legacy = _legacy_manifest_key(key)
-        if legacy not in self.remote and not self._planned and self.manifest == self._loaded:
+        legacy_held = legacy is not None and self._size(legacy) is not None
+        if not legacy_held and not self._planned and self.manifest == self._loaded:
             return
         if self.dry_run:
             self.log(f'  DRY put manifest {key} ({len(self.manifest):,} entries)')
-            if legacy in self.remote:
+            if legacy_held:
                 self.log(f'  DRY delete legacy manifest {legacy}')
             return
         body = json.dumps(self.manifest, separators=(',', ':')).encode('utf-8')
         self.client.put_object(Bucket=self.bucket, Key=key, Body=body)
         self.log(f'manifest saved: {key} ({len(self.manifest):,} entries)')
-        if legacy in self.remote:
+        if legacy_held:
             self._delete(legacy, 'legacy manifest')
 
     def holds(self, local_path, key):
@@ -311,15 +330,27 @@ class Store:
         file's present `[mtime_ns, size]` (see the module docstring).
 
         The check a retention gate makes before deleting a local file: a
-        failed upload must never take the only copy with it. A vanished
-        file reads False. A dry run also counts a key it reported it would
-        upload, so the preview shows a real run's deletions.
+        failed upload must never take the only copy with it, so it reads the
+        whole listing; a signed form missing there loses its signature, and
+        the next run stores it again. An unlistable bucket or a vanished file
+        reads False. A dry run also counts a key it planned to upload, so the
+        preview shows a real run's deletions.
         '''
         try:
             st = local_path.stat()
         except OSError:
             return False
-        return key in self._planned or self._held(key, _signature(st))
+        if key in self._planned:
+            return True
+        try:
+            remote, sig = self.whole_inventory(), _signature(st)
+        except Exception as e:  # pylint: disable=broad-except
+            self.log(f'  bucket {self.bucket!r} not listed whole: {e!r}')
+            return False
+        for form in _stored_forms(key):
+            if self.manifest.get(form) == sig and form not in remote:
+                del self.manifest[form]
+        return self._held(key, sig)
 
     def holds_dir(self, local_dir, prefix):
         '''`holds` for every file `upload_dir(local_dir, prefix)` uploads.'''
@@ -327,7 +358,9 @@ class Store:
                    for path, key in _dir_keys(local_dir, prefix))
 
     def _held(self, key, sig):
-        return any(form in self.remote and self.manifest.get(form) == sig
+        '''A form carries `sig` and is listed, or may sit on an unlisted page.'''
+        return any(self.manifest.get(form) == sig
+                   and (form in self.remote or self._truncated)
                    for form in _stored_forms(key))
 
     # --- uploads -------------------------------------------------------------
@@ -380,7 +413,7 @@ class Store:
 
     def upload_bytes(self, body, key):
         '''In-memory variant — for markers and other generated objects.'''
-        if self.remote.get(key) == len(body):
+        if self._size(key) == len(body):
             return False
         if self.dry_run:
             self.log(f'  DRY upload {key} ({len(body):,} B)')
@@ -445,7 +478,7 @@ class Store:
         bytes are no longer the file's.
         '''
         self.manifest.pop(key, None)
-        if key in self.remote:
+        if key in self.whole_inventory():
             self._delete(key, 'stale-twin')
 
     def _delete(self, key, what):

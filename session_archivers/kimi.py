@@ -400,7 +400,7 @@ def main():
         cleanup_local(cutoff, args.dry_run, log)
 
         dest = store.Store(store.client(), BUCKET, log, args.dry_run)
-        log(f'remote inventory: {len(dest.inventory()):,} objects '
+        log(f'first inventory page: {len(dest.inventory()):,} objects '
             f'in bucket {BUCKET!r}')
         log(f'manifest {store.manifest_key(args.dry_run)}: '
             f'{len(dest.load_manifest()):,} known stored objects')

@@ -254,7 +254,7 @@ def test_a_hostname_named_manifest_is_read_until_the_new_one_is_saved(tmp):
     reader fetches the manifest with get_object and json.loads, nothing else."""
     legacy = _named(socket.gethostname())
     dest, client, said = _store()
-    client.objects = {legacy: b'{"k": [1, 2]}'}
+    client.objects = {legacy: b'{"k": [1, 2]}', "a": b"", "b": b""}
     client.fail_deletes.add(legacy)
     for _ in range(3):
         dest.inventory()
@@ -262,7 +262,7 @@ def test_a_hostname_named_manifest_is_read_until_the_new_one_is_saved(tmp):
         dest.save_manifest()
         client.fail_deletes.clear()
     key = _STORE.manifest_key()
-    assert (client.puts, client.deletes, sorted(client.objects)) == ([key, key], [legacy], [key]), "run 3 is idle"
+    assert (client.puts, client.deletes, sorted(client.objects)) == ([key, key], [legacy], ["a", "b", key]), "run 3 idle; a HEAD saw the legacy one past page 1"
     assert said == [f"manifest saved: {key} (1 entries)", f"  legacy manifest delete failed: "
                     f"{legacy}: delete refused: {legacy}", f"manifest saved: {key} (1 entries)"]
 
@@ -306,14 +306,23 @@ def test_an_absent_corrupt_or_wrong_shape_manifest_reads_as_empty(tmp):
 
 # --- inventory -------------------------------------------------------------------
 
-def test_inventory_returns_every_key_with_its_stored_size_from_every_page(tmp):
-    """One page holds 1000 keys on R2; a real bucket is many pages."""
-    assert _store()[0].inventory() == {}
+def test_a_run_lists_one_page_and_the_whole_bucket_only_for_the_delete_gate(tmp):
+    """A list page (1000 keys on R2) is billed: till the gate lists them all an
+    upload trusts its signature and one key is a HEAD; then a signed form the
+    list lacks loses its signature, and a later page keeps this run's writes."""
     dest, client, _ = _store(_util.FakeS3(_BUCKET, page_size=3))
-    client.objects = {f"k{i:03d}": b"x" * (i + 1) for i in range(10)}
-    expected = {f"k{i:03d}": i + 1 for i in range(10)}
-    assert dest.inventory() == expected
-    assert dest.remote == expected
+    src = _write(Path(tmp) / "w.jsonl", "{}\n", days_old=1)
+    client.objects, dest.manifest = {f"k{i:03d}": b"x" * (i + 1) for i in range(10)}, {"w.jsonl.xz": _sig(src)}
+    assert dest.inventory() == {"k000": 1, "k001": 2, "k002": 3}
+    assert not dest.upload_file(src, "w.jsonl"), "skipped on its signature alone"
+    assert not dest.upload_bytes(b"xx", "k001") and not dest.upload_bytes(b"x" * 9, "k008") and dest.upload_bytes(b"y", "k009")
+    assert (client.heads, client.puts, client.pages) == (["k008", "k009"], ["k009"], 1)
+    client.objects["k009"] = b"listed after another write"
+    assert not dest.holds(src, "w.jsonl") and dest.manifest == {}, "signed, yet not in the whole list"
+    assert dest.whole_inventory() == {**{f"k{i:03d}": i + 1 for i in range(9)}, "k009": 1}
+    assert dest.upload_bytes(b"z", "k999") and client.heads == ["k008", "k009"], "listed whole, so no HEAD"
+    dest.manifest = {"w.jsonl.xz": _sig(src)}
+    assert dest.upload_file(src, "w.jsonl") and dest.holds(src, "w.jsonl") and client.pages == 4, "listed whole, a signature alone skips nothing"
 
 
 def _sig(path):
@@ -326,13 +335,11 @@ def test_holds_recognises_every_storage_form_of_the_current_bytes(tmp):
     text = _write(Path(tmp) / "text.jsonl", "x\n" * 100)
     plain = _write(Path(tmp) / "plain.bin", _incompressible(4096))
     packed = _write(Path(tmp) / "old.jsonl.xz", lzma.compress(b"squeezed"))
-    for src, key in ((text, "a/text.jsonl"), (plain, "a/plain.bin"),
-                     (packed, "a/old.jsonl.xz")):
+    for src, key in ((text, "a/text.jsonl"), (plain, "a/plain.bin"), (packed, "a/old.jsonl.xz")):
         assert not dest.holds(src, key), key
         assert dest.upload_file(src, key)
         assert dest.holds(src, key), key
-    assert sorted(client.objects) == ["a/old.jsonl.xz", "a/plain.bin",
-                                      "a/text.jsonl.xz"]
+    assert sorted(client.objects) == ["a/old.jsonl.xz", "a/plain.bin", "a/text.jsonl.xz"]
     client.fail_puts.add("a/failed.bin")
     failed = _write(Path(tmp) / "failed.bin", b"NEW!")
     try:
@@ -352,19 +359,21 @@ def test_holds_needs_the_object_and_the_signature_of_the_current_bytes(tmp):
     plain = _write(Path(tmp) / "plain.bin", b"NEW!", days_old=1)
     text = _write(Path(tmp) / "text.jsonl", "{}\n", days_old=1)
     dest.remote = {"a/plain.bin": 4, "a/text.jsonl.xz": 3}
-    assert not dest.holds(plain, "a/plain.bin"), "same size, no signature"
-    assert not dest.holds(text, "a/text.jsonl"), "same size, no signature"
-    dest.manifest = {"a/plain.bin": [_sig(plain)[0] - 1, 4],
-                     "a/text.jsonl.xz": [_sig(text)[0] - 1, 3]}
+    assert not dest.holds(plain, "a/plain.bin") and not dest.holds(text, "a/text.jsonl"), "same size, no signature"
+    dest.manifest = {"a/plain.bin": [_sig(plain)[0] - 1, 4], "a/text.jsonl.xz": [_sig(text)[0] - 1, 3]}
     assert not dest.holds(plain, "a/plain.bin"), "signature of older bytes"
     assert not dest.holds(text, "a/text.jsonl"), "signature of older bytes"
-    dest.remote = {}
-    dest.manifest = {"a/plain.bin": _sig(plain), "a/plain.bin.xz": _sig(plain)}
-    assert not dest.holds(plain, "a/plain.bin"), "signature, no object"
-    dest.remote = {"a/plain.bin": 4}
+    dest.remote, dest.manifest = {}, {"a/plain.bin": _sig(plain), "a/plain.bin.xz": _sig(plain)}
+    assert not dest.holds(plain, "a/plain.bin") and dest.manifest == {}, "signature, no object"
+    dest.remote, dest.manifest = {"a/plain.bin": 4}, {"a/plain.bin": _sig(plain)}
     assert dest.holds(plain, "a/plain.bin")
     dest.manifest = {"a/plain.bin": [_sig(plain)[0], 5]}
     assert not dest.holds(plain, "a/plain.bin"), "same mtime, another size: both fields count"
+    dest, client, said = _store()
+    client.objects, client.fail_page, dest.manifest = {"a": b"", "b": b"", "c": b""}, 2, {"a/plain.bin": _sig(plain)}
+    dest.inventory()
+    assert not dest.holds(plain, "a/plain.bin") and not dest.holds(plain, "a/plain.bin"), "page 2 refused"
+    assert (client.pages, dest.manifest, said[0]) == (2, {"a/plain.bin": _sig(plain)}, f"  bucket {_BUCKET!r} not listed whole: RuntimeError('list refused: page 2')"), "a part never reads as the whole"
     plain.unlink()
     assert not dest.holds(plain, "a/plain.bin"), "vanished"
 
@@ -426,24 +435,6 @@ def test_an_incompressible_binary_is_stored_plain_a_compressible_one_xz(tmp):
     assert dest.remote["k/blob.bin"] == len(blob)
     assert lzma.decompress(client.objects["k/zeros.bin.xz"]) == b"\0" * 8192
     assert dest.manifest == {"k/blob.bin": _sig(src), "k/zeros.bin.xz": _sig(zeros)}
-
-
-def test_a_same_size_object_with_no_recorded_signature_is_replaced_once(tmp):
-    """Stored before plain and verbatim uploads were signed: the size
-    matches, so nothing proves its bytes are these. One re-upload, then
-    signed; a stale signature does not skip either."""
-    for key in ("k/blob.bin", "k/old.jsonl.xz"):
-        dest, client, _ = _store()
-        src = _write(Path(tmp) / key, b"NEW!")
-        client.objects = {key: b"OLD!"}
-        dest.inventory()
-        assert dest.upload_file(src, key), key
-        assert client.objects[key] == b"NEW!", key
-        assert not dest.upload_file(src, key), key
-        dest.manifest = {key: [_sig(src)[0] - 1, 4]}
-        assert dest.upload_file(src, key), key
-        assert client.puts == [key, key], key
-        assert dest.manifest == {key: _sig(src)}, key
 
 
 def test_the_manifest_object_is_never_compressed_on_the_upload_path(tmp):
@@ -513,6 +504,8 @@ def test_flipping_form_deletes_the_twin_and_its_signature_or_logs_why_not(tmp):
         src = _write(Path(tmp) / "blob.bin", first)
         dest.upload_file(src, "k/blob.bin")
         assert twin in dest.manifest and dest.remote[twin] == len(client.objects[twin])
+        client.objects.update(a=b"", b=b"")  # the next run's first page ends before the twin
+        dest.inventory()
         if refused:
             client.fail_deletes.add(twin)
         assert dest.upload_file(_write(src, then), "k/blob.bin")

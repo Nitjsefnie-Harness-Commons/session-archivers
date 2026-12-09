@@ -389,8 +389,8 @@ def main():
         unreachable = set()
         for each in stores:
             try:
-                log(f'remote inventory: {len(each.inventory()):,} objects '
-                    f'in bucket {each.bucket!r}')
+                log(f'first inventory page: {len(each.inventory()):,} '
+                    f'objects in bucket {each.bucket!r}')
             except Exception as e:  # pylint: disable=broad-except
                 log(f'bucket {each.bucket!r} unreachable: '
                     f'{type(e).__name__}: {e}')

@@ -15,10 +15,10 @@ as by Anthropic's models, and each session files under the bucket of the
 provider that actually ran it — `R2_BUCKET_CLAUDE`, `R2_BUCKET_ZAI`,
 `R2_BUCKET_LOCAL` or `R2_BUCKET_OPENROUTER`.
 
-What the three share is the *way* each one is written to — one key layout, one
-manifest format, one single-instance lock, one compression policy — so a
-dashboard reads all three the same way. Since 1.1.0 that half is shared modules
-instead of three copies of itself:
+What the three share is the *way* each one is written to — one manifest
+format, one single-instance lock, one compression policy — so a dashboard
+reads all three the same way. Since 1.1.0 that half is shared modules instead
+of three copies of itself:
 
 | Module | What it owns |
 | --- | --- |

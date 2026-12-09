@@ -19,9 +19,9 @@ Designed to run hourly via cron. Behaviour per run:
    is older than DAYS, unless a live Codex writer still holds its
    thread-writer lock or another rollout of its key is on disk. Never one
    in archived_sessions/: Codex unarchives a thread by moving its rollout
-   back, and fails once it is gone. A thread goes whole: a revert reads its
-   source rollout, so one rollout kept for any reason keeps every rollout
-   of its thread.
+   back, and fails once it is gone. One rollout kept for any reason keeps
+   all it reads, in turn: its thread whole, as a revert reads its source,
+   and the one its session_meta history_base names, as a fork reads it.
 5. Log a one-liner summary to ~/.codex/archive-codex-sessions.log.
 6. Prune ~/.codex/thread_history_1.sqlite: drop the rows of every thread
    whose rollout is no longer on disk (see prune_thread_history).
@@ -73,7 +73,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from . import __version__, runtime, store
+from . import __version__, lineage, runtime, store
 from .settings import setting
 
 BUCKET = setting('R2_BUCKET_CODEX', 'codex')
@@ -372,26 +372,22 @@ def _retirable(path, key, dest, cutoff):
     return True
 
 
+def _history_base(path):
+    try:
+        meta = read_session_meta(path) or {}
+    except Exception:
+        meta = {}
+    base = meta.get('history_base')
+    base = base.get('thread_id') if isinstance(base, dict) else None
+    return base if isinstance(base, str) and base != rollout_id(path) else None
+
+
 def _retire_threads(dest, ready, found):
-    '''Delete each retirable rollout whose thread's every rollout on disk is
-    retirable too: a revert reads its source rollout, so a thread goes whole.'''
-    threads, retirable, deleted = {}, set(ready), 0
-    for path in found:
-        threads.setdefault(rollout_thread_id(path), []).append(path)
-    for path in sorted(ready, reverse=True):  # newest name first; one whose rm fails keeps the older it reads
-        other = next((p for p in threads.get(rollout_thread_id(path), ()) if p not in retirable), None)
-        if other is not None:
-            dest.log(f'  kept, another rollout of its thread is on disk ({other}): {path}')
-        elif dest.dry_run:
-            dest.log(f'  DRY rm {path}')
-        else:
-            try:
-                path.unlink()
-                deleted += 1
-            except OSError as e:
-                dest.log(f'  rm failed: {path}: {e}')
-                retirable.discard(path)
-    return deleted
+    '''Delete each retirable rollout no rollout staying on disk reads (its
+    thread, its history_base: step 4), newest name first, so a failed rm
+    keeps what it reads.'''
+    return lineage.retire(dest, set(ready), {p: (rollout_thread_id(p), rollout_id(p), _history_base(p))
+                                             for p in dict.fromkeys([*found, *ready])})
 
 
 def _log_kept_shared(dest, paths, cutoff):
@@ -450,7 +446,7 @@ def archive_rollouts(dest, cutoff):
         elif path.parent != ARCHIVED_SESSIONS_DIR:
             candidates.append((path, key))
 
-    # Gate and thread members read after every upload: a rollout resumed meanwhile stays.
+    # Gate and lineage read after every upload: a rollout resumed meanwhile stays.
     ready = [path for path, key in candidates if _retirable(path, key, dest, cutoff)]
     deleted = _retire_threads(dest, ready, find_rollouts())
     m_up, m_failed = _upload_markers(dest, projects)

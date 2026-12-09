@@ -24,6 +24,7 @@ Nothing here touches the network, and nothing here needs a client.
 import json
 import os
 from pathlib import Path
+from unittest import mock
 
 import _util
 
@@ -105,78 +106,62 @@ def test_rollout_key_refuses_to_guess(tmp):
     assert _CODEX.rollout_key("r.jsonl", {"cwd": "/p"}) is None
 
 
-def test_retiring_a_thread_goes_newest_first_and_a_failed_rm_keeps_its_source_dry_run_too(tmp):
-    root, revert = _util.write(Path(tmp) / "1-2-3-4-5.jsonl", "{}\n"), Path(tmp) / "1-2-3-4-5_6.jsonl"
-    revert.mkdir()  # a directory's unlink fails on every platform, as a held-open file's does on Windows
-    said, kept = [], f"  kept, another rollout of its thread is on disk ({revert}): {root}"
-    runs = [_CODEX._retire_threads(_STORE.Store(_util.FakeS3("b"), "b", said.append, dry), ready, [root, revert])
-            for dry, ready in ((True, [root]), (False, [root, revert]))]
-    assert (runs, root.exists(), said[::2]) == ([0, 0], True, [kept, kept]), said
+def _history(rollout_id):
+    return {"history_base": {"thread_id": rollout_id, "end_ordinal_exclusive": 2, "end_byte_offset": 40}}
+
+
+def test_retiring_keeps_what_a_staying_rollout_reads_newest_first_dry_run_too(tmp):
+    """A rollout staying on disk keeps the rest of its thread (a revert reads its source) and the one its
+    history_base names by rollout id (a fork reads it), to a fixpoint, never the reverse; a failed rm stays.
+    No edge from a head that cannot be read or names no other rollout as a mapping with a string id."""
+    p, f, g, root, rev = "1-1-1-1-1", "2-2-2-2-2", "3-3-3-3-3", "4-4-4-4-4", "4-4-4-4-4_5-5-5-5-5"
+    real_unlink, said_as = Path.unlink, {"T": "  kept, another rollout of its thread is on disk ({1}): {0}",
+                                         "B": "  kept, a rollout on disk reads it as its history base ({1}): {0}",
+                                         "D": "  DRY rm {0}", "X": "  rm failed: {0}: held"}
+    for n, (dry, rollouts, lines) in enumerate((  # (name, head, ready / fails rm / moved out of found / stays)
+            (1, ((root, {}, "r"), (rev, {}, "")), [("T", root, rev)]),
+            (0, ((root, {}, "r"), (rev, {}, "f")), [("X", rev), ("T", root, rev)]),
+            (0, ((root, {}, "m"), (rev, {}, "")), [("T", root, rev)]), (1, ((p, {}, "r"), (f, _history(p), "")), [("B", p, f)]),
+            (0, ((p, {}, "r"), (f, _history(p), "r"), (g, _history(f), "")), [("B", f, g), ("B", p, f)]),
+            (0, ((root, {}, "r"), (rev, {}, "r"), (f, _history("5-5-5-5-5"), "")), [("B", rev, f), ("T", root, rev)]),
+            (0, ((p, {}, ""), (f, _history(p), "r")), []), (0, ((p, {}, "r"), (f, _history(p), "r")), []),
+            (1, ((p, {}, "r"), (f, _history(p), "r")), [("D", f), ("D", p)]),
+            (0, (("0-0-0-0-0", {}, "r"), (p, _history("0-0-0-0-0"), "r"), (f, _history(p), "f")),
+             [("X", f), ("B", p, f), ("B", "0-0-0-0-0", p)]),
+            (0, ((p, {}, "r"), ("7-7-7-7-7_9-9-9-9-9", {}, "r"), ("9-9-9-9-9", _history("9-9-9-9-9"), ""),
+                 ("6-6-6-6-6", _history("8-8-8-8-8"), ""), ("a-a-a-a-a.jsonl.zst", b"not zstd", ""),
+                 ("b-b-b-b-b", b'{"type": "event_msg"}\n', ""), ("c-c-c-c-c", {"history_base": p}, ""),
+                 ("d-d-d-d-d", {"history_base": {"thread_id": [p]}}, "")), []))):
+        paths = {name: _util.write(Path(tmp) / str(n) / f"rollout-2026-08-21T10-00-00-{name}{'' if '.' in name else '.jsonl'}",
+                                   head if isinstance(head, bytes) else json.dumps({"type": "session_meta", "payload": {
+                                       "session_id": name[:9], "cwd": "/p"} | head}) + "\n") for name, head, _ in rollouts}
+        failing, said = tuple(name + ".jsonl" for name, _, ready in rollouts if ready == "f"), []
+        with mock.patch.object(Path, "unlink", lambda path, failing=failing: _CODEX._raise(OSError("held"))
+                               if path.name.endswith(failing) else real_unlink(path)):
+            deleted = _CODEX._retire_threads(_STORE.Store(_util.FakeS3("b"), "b", said.append, dry), [
+                paths[name] for name, _, ready in rollouts if ready], sorted(paths[name] for name, _, ready in rollouts if ready != "m"))
+        gone = {name for name, _, ready in rollouts if ready == "r" and not dry} - {name for _, name, *_ in lines}
+        assert (deleted, {name for name, path in paths.items() if not path.exists()}) == (len(gone), gone), n
+        assert said == [said_as[kind].format(*(paths[name] for name in names)) for kind, *names in lines], n
 
 
 # --- session_meta reading ---------------------------------------------------
 
-def _rollout(tmp, *records):
-    path = Path(tmp) / "rollout-2026-01-01T00-00-00-a-b-c-d-e.jsonl"
-    with path.open("w", encoding="utf-8") as fh:
-        for rec in records:
-            fh.write(json.dumps(rec) + "\n")
-    return path
-
-
-def test_read_session_meta_finds_the_opening_record(tmp):
-    path = _rollout(tmp, {"type": "session_meta",
-                          "payload": {"session_id": "t1", "cwd": "/p"}})
-
-    assert _CODEX.read_session_meta(path) == {"session_id": "t1", "cwd": "/p"}
-
-
-def test_read_session_meta_skips_records_before_it(tmp):
-    path = _rollout(tmp,
-                    {"type": "other"},
-                    {"type": "session_meta", "payload": {"session_id": "t2"}})
-
-    assert _CODEX.read_session_meta(path) == {"session_id": "t2"}
-
-
-def test_read_session_meta_survives_a_malformed_line(tmp):
-    path = Path(tmp) / "r.jsonl"
-    path.write_text(
-        '{"session_meta": broken\n'
-        + json.dumps({"type": "session_meta", "payload": {"session_id": "t3"}})
-        + "\n",
-        encoding="utf-8")
-
-    assert _CODEX.read_session_meta(path) == {"session_id": "t3"}
-
-
-def test_read_session_meta_returns_none_for_a_non_dict_payload(tmp):
-    path = _rollout(tmp, {"type": "session_meta", "payload": "nope"})
-
-    assert _CODEX.read_session_meta(path) is None
-
-
-def test_read_session_meta_returns_none_when_absent(tmp):
-    path = _rollout(tmp, {"type": "other"}, {"type": "another"})
-
-    assert _CODEX.read_session_meta(path) is None
-
-
-def test_read_session_meta_returns_none_for_a_missing_file(tmp):
+def test_read_session_meta_reads_the_first_payload_in_the_head_only(tmp):
+    """A rollout can be 20MB; the meta is the opening record. Pinned because the bound
+    is the reason this is safe to call on every file in a directory."""
+    def meta(**payload):
+        return {"type": "session_meta", "payload": payload}
+    for records, expected in (
+            ([meta(session_id="t1", cwd="/p")], {"session_id": "t1", "cwd": "/p"}),
+            ([{"type": "other"}, meta(session_id="t2")], {"session_id": "t2"}),
+            (['{"session_meta": broken', meta(session_id="t3")], {"session_id": "t3"}),
+            ([{"type": "session_meta", "payload": "nope"}], None), ([{"type": "other"}, {"type": "another"}], None),
+            ([{"type": "filler", "i": i} for i in range(200)] + [meta(session_id="late")], None)):
+        path = _util.write(Path(tmp) / "rollout-2026-01-01T00-00-00-a-b-c-d-e.jsonl", "".join(
+            (rec if isinstance(rec, str) else json.dumps(rec)) + "\n" for rec in records))
+        assert _CODEX.read_session_meta(path) == expected, records[:2]
     assert _CODEX.read_session_meta(Path(tmp) / "nope.jsonl") is None
-
-
-def test_read_session_meta_only_reads_the_head(tmp):
-    """A rollout can be 20MB; the meta is the opening record.
-
-    Pinned because the bound is the reason this is safe to call on every
-    file in a directory.
-    """
-    records = [{"type": "filler", "i": i} for i in range(200)]
-    records.append({"type": "session_meta", "payload": {"session_id": "late"}})
-    path = _rollout(tmp, *records)
-
-    assert _CODEX.read_session_meta(path) is None
 
 
 # --- settings resolution -----------------------------------------------------

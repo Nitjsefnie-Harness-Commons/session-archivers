@@ -28,8 +28,8 @@
     5680
   ],
   ".github/workflows/tests.yml": [
-    2541,
-    6291
+    2527,
+    6490
   ],
   ".github/workflows/types.yml": [
     607,
@@ -68,8 +68,8 @@
     8545
   ],
   "tests/_util.py": [
-    2493,
-    5960
+    2282,
+    5548
   ],
   "tests/test_archiver_behaviour.py": [
     3778,

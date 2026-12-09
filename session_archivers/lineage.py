@@ -1,8 +1,17 @@
-"""Which stale Codex rollouts a run deletes: none a rollout on disk reads."""
+"""The stale Codex rollouts a run deletes: none a rollout on disk reads."""
 
 
-def retire(dest, ready, found):
-    '''`found` maps each rollout to its (thread, rollout id, history base).'''
+def retire(dest, ready, paths, facts):
+    '''`facts(path)`: (thread, rollout id, history base).'''
+    if not ready:
+        return 0
+    found = {}
+    for path in dict.fromkeys([*paths, *ready]):
+        try:
+            found[path] = facts(path)
+        except ImportError as e:  # Codex may read it; this Python cannot
+            dest.log(f'  kept every stale rollout this run, as {path} may name one as its history base: {e}')
+            return 0
     threads, rollouts, kept, deleted = {}, {}, {}, 0
     for path, (thread, rollout, _) in found.items():
         threads.setdefault(thread, []).append(path)
@@ -23,7 +32,7 @@ def retire(dest, ready, found):
     for path in found:
         if path not in ready:
             stay(path)
-    for path in sorted(ready, reverse=True):
+    for path in sorted(ready, reverse=True):  # a failed rm keeps what it reads
         if path in kept:
             dest.log(f'  kept, {kept[path]}: {path}')
         elif dest.dry_run:

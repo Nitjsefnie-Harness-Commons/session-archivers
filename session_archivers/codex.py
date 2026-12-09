@@ -375,7 +375,9 @@ def _retirable(path, key, dest, cutoff):
 def _history_base(path):
     try:
         meta = read_session_meta(path) or {}
-    except Exception:
+    except ImportError:
+        raise
+    except Exception:  # Codex cannot read this head either
         meta = {}
     base = meta.get('history_base')
     base = base.get('thread_id') if isinstance(base, dict) else None
@@ -384,10 +386,8 @@ def _history_base(path):
 
 def _retire_threads(dest, ready, found):
     '''Delete each retirable rollout no rollout staying on disk reads (its
-    thread, its history_base: step 4), newest name first, so a failed rm
-    keeps what it reads.'''
-    return lineage.retire(dest, set(ready), {p: (rollout_thread_id(p), rollout_id(p), _history_base(p))
-                                             for p in dict.fromkeys([*found, *ready])})
+    thread, its history_base: step 4), newest name first.'''
+    return lineage.retire(dest, set(ready), found, lambda p: (rollout_thread_id(p), rollout_id(p), _history_base(p)))
 
 
 def _log_kept_shared(dest, paths, cutoff):

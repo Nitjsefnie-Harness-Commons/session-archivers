@@ -168,7 +168,7 @@ python3 .github/scripts/aggregate_gate.py --self-test
   also holds a commit whose subject type is `feat` (`feat:` or
   `feat(<scope>):`, either with `!`). A raise with no line, a line the diff
   does not carry exactly (another value, a second copy, a key that did not
-  rise), a line starting `Budget-Raise` in any other form, or such a line on a
+  rise), a line starting `Budget-Raise:` in any other form, or such a line on a
   commit that touches any other file fails the job. `schema_version` and
   `counter` never change. Removing a workload's budget needs no line, and the
   job then fails while that workload is still measured. A pull request is

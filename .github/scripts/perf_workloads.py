@@ -6,6 +6,7 @@ subtracts. Each run raises when it did not do its work. The bucket stub is
 this file's own: a test-helper change never moves a count.
 """
 import argparse
+import gc
 import importlib
 import json
 import os
@@ -29,19 +30,23 @@ class _Listing:  # pylint: disable=too-few-public-methods
     def paginate(self, Bucket):
         if Bucket != self._bucket.name:
             raise AssertionError(f'listed {Bucket!r}, not {self._bucket.name!r}')
-        keys = sorted(self._bucket.objects)
-        for start in range(0, max(len(keys), 1), PAGE):
-            page = {'IsTruncated': start + PAGE < len(keys)}
-            if keys[start:start + PAGE]:
-                page['Contents'] = [{'Key': key, 'Size': len(self._bucket.objects[key])} for key in keys[start:start + PAGE]]
-            yield page
+        yield from self._bucket.pages()
 
 
 class _Bucket:
     """The two client operations these workloads reach; any other is an AttributeError."""
 
     def __init__(self, name):
-        self.name, self.objects = name, {}
+        self.name, self.objects, self._pages = name, {}, None
+
+    def pages(self):
+        """The listing, built once per bucket state, so a measured run counts the store's work, not the stub's."""
+        if self._pages is None:
+            keys = sorted(self.objects)
+            self._pages = [{'IsTruncated': start + PAGE < len(keys)} for start in range(0, max(len(keys), 1), PAGE)]
+            for start, page in zip(range(0, len(keys), PAGE), self._pages):
+                page['Contents'] = [{'Key': key, 'Size': len(self.objects[key])} for key in keys[start:start + PAGE]]
+        return self._pages
 
     def get_paginator(self, operation):
         if operation != 'list_objects_v2':
@@ -52,6 +57,7 @@ class _Bucket:
         if Bucket != self.name:
             raise AssertionError(f'put into {Bucket!r}, not {self.name!r}')
         self.objects[Key] = Body.read() if hasattr(Body, 'read') else Body
+        self._pages = None
 
 
 def _package(name):
@@ -94,6 +100,7 @@ def claude_walk(shared):
     seeding = store.Store(client, client.name, [].append)
     if claude.archive_projects(seeding, store.Store(spare, spare.name, [].append), 0) != (120, 0, 0, 0):
         raise RuntimeError('the seeding walk did not upload every transcript and data file')
+    client.pages()
 
     def run(_tmp):
         # A dry run, so the hold checks pass every session without deleting the tree the next run walks.
@@ -126,6 +133,7 @@ def store_inventory(_shared):
     store = _package('store')
     client = _Bucket('claude')
     client.objects = {f'-perf-project-{i // 100:02d}/session-{i:04d}/session-{i:04d}.jsonl.xz': b'x' * (i % 97) for i in range(3000)}
+    client.pages()
 
     def run(_tmp):
         dest = store.Store(client, client.name, [].append)
@@ -171,6 +179,7 @@ def main(argv=None):
     try:
         (root / 'shared').mkdir()
         run = WORKLOADS[args.name](root / 'shared')
+        gc.collect()  # so a collection the set-up owes never lands in a measured run
         for index in range(args.repeat):
             tmp = root / f'run-{index}'
             tmp.mkdir()

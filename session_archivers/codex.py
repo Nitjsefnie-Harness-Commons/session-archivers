@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 '''Archive Codex CLI rollouts to R2. Third sibling of the Claude and Kimi
-archivers: the key layout, compression policy, the per-machine manifest, the
+archivers: the compression policy, the per-machine manifest, the
 single-instance lock and the retention gate are shared, in store.py,
 uploads.py and runtime.py.
 

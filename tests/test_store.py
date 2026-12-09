@@ -169,7 +169,7 @@ class _Deployment:
     """Present exactly these settings, and nothing else, for one test.
 
     The environment of whoever runs this suite may well carry real R2
-    credentials -- this box does -- so they are cleared for the duration
+    credentials, so they are cleared for the duration
     rather than merely overridden, or the "missing key" test would pass for
     the wrong reason.
     """
@@ -313,9 +313,9 @@ def test_an_absent_corrupt_or_wrong_shape_manifest_reads_as_empty(tmp):
 # --- inventory -------------------------------------------------------------------
 
 def test_a_run_lists_one_page_and_the_whole_bucket_only_for_the_delete_gate(tmp):
-    """A list page (1000 keys on R2) is billed: till the gate lists them all an
-    upload trusts its signature and a key past those listed is a HEAD; a write
-    past them lists the rest first, so it never adds a page to the base's."""
+    """A list page (1000 keys on R2) is billed: till the gate lists them all a
+    signature alone skips an upload only past the keys listed, where a key is
+    a HEAD; a write past them lists the rest first, adding no page to the base's."""
     dest, client, _ = _store(_util.FakeS3(_BUCKET, page_size=3))
     src = _write(Path(tmp) / "w.jsonl", "{}\n", days_old=1)
     client.objects, dest.manifest = {f"k{i:03d}": b"x" * (i + 1) for i in range(9)}, {"w.jsonl.xz": _sig(src), "k001.jsonl.xz": _sig(src)}

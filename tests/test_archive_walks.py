@@ -316,13 +316,15 @@ def test_claude_never_archives_memory_tasks_or_a_loose_file_in_projects(tmp):
 
 
 def test_claude_does_not_delete_a_transcript_whose_upload_failed(tmp):
-    """A failed upload must never take the only copy with it."""
+    """A failed upload must never take the only copy with it, and its data
+    dir is not uploaded either."""
     projects = Path(tmp) / "projects"
     jsonl = _write(projects / "p" / "doomed.jsonl",
                    _session_body(_claude_entries()), days_old=10)
+    _write(projects / "p" / "doomed" / "blob.json", "{}")
     dest, zai, client, _, said = _dests()
     client.fail_puts.add("p/doomed/doomed.jsonl.xz")
-    assert _claude_walk(tmp, dest, zai, _cutoff()) == (0, 0, 1, 0)
+    assert (_claude_walk(tmp, dest, zai, _cutoff()), client.puts) == ((0, 0, 1, 0), [])
     assert jsonl.exists()
     assert any("upload failed" in line for line in said)
 

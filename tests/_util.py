@@ -166,8 +166,8 @@ class FakeS3:
         self._check_bucket(Bucket)
         if Key in self.fail_puts:
             raise RuntimeError(f"put refused: {Key}")
-        # A file is read from where it stands and left open, as botocore does.
-        data = Body.read() if hasattr(Body, "read") else Body
+        # A file is read in chunks from where it stands and left open, as botocore does.
+        data = b"".join(iter(lambda: Body.read(1 << 16), b"")) if hasattr(Body, "read") else Body
         if not isinstance(data, bytes):
             raise AssertionError(f"Body must be bytes or a binary file, got {type(Body).__name__}")
         self.objects[Key] = data

@@ -333,9 +333,7 @@ def archive_sessions(dest, cutoff):
 
 
 def _keep_replaced(dest, path, key):
-    if not dest.needs(key, _signature(path.stat())):
-        return
-    for content in dest.stored(key):
+    for content in dict.fromkeys(dest.stored(key)):
         with open(path, 'rb') as local:
             if local.read(len(content)) == content:
                 continue
@@ -358,10 +356,15 @@ def archive_user_history(dest, cutoff):
             continue
         key = f'user-history/{entry.stem}.jsonl'
         try:
-            for stored in _keep_replaced(dest, entry, key):
-                n_uploaded += stored
-            if dest.upload_file(entry, key):
-                n_uploaded += 1
+            sig = _signature(entry.stat())
+        except OSError:
+            continue
+        try:
+            if dest.needs(key, sig):
+                for stored in _keep_replaced(dest, entry, key):
+                    n_uploaded += stored
+                if dest.upload_file(entry, key):
+                    n_uploaded += 1
         except Exception as e:
             dest.log(f'upload failed: user-history={entry} err={e}')
             n_failed += 1

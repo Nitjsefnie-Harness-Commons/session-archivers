@@ -467,14 +467,14 @@ def _claude_main(tmp, args, client, **attrs):
 def test_claude_main_archives_uploads_and_saves_only_the_manifests_it_changed(tmp):
     """Each archiver has its own R2_BUCKET_*; the stub refuses any other. A
     PUT and a list page are billed: a bucket's manifest is written only by a
-    run that changed it, and only the upload's twin check lists past a first
-    page, so the idle second run lists one a bucket at any bucket size."""
+    run that changed it, and only the upload lists past a first page, never
+    more than the base, so the idle second run lists one a bucket at any size."""
     body, key = _session_body(_claude_entries()), _STORE.manifest_key()
     for n in (11, 250):
         home = _write(Path(tmp) / str(n) / "projects" / "p" / "s1.jsonl", body).parents[2]
         fakes = [_util.FakeS3(bucket, page_size=10) for bucket in ("claude-only", "zai-only", _LOCAL_BUCKET, _OPENROUTER_BUCKET)]
         for fake in fakes:
-            fake.objects = {f"seed/{i:03d}": b"" for i in range(n)}
+            fake.objects = {f"a/{i:03d}": b"" for i in range(n)}  # each upload sorts past page 1
         for run, known, uploaded, pages in ((1, 4, 1, [-(-n // 10), 1, 1, 1]), (2, 3, 0, [-(-n // 10) + 1, 2, 2, 2])):
             code, out = _claude_main(home, ["--days", "3"], fakes[0], zai_client=fakes[1], local_client=fakes[2],
                                      openrouter_client=fakes[3], BUCKET="claude-only", LOG_FILE=home / f"{run}.log")

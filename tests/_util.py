@@ -159,7 +159,8 @@ class FakeS3:
     def head_object(self, Bucket, Key):
         self._check_bucket(Bucket)
         self.heads.append(Key)
-        return {"ContentLength": len(self.get_object(Bucket=Bucket, Key=Key)["Body"].read())}
+        body = self.get_object(Bucket=Bucket, Key=Key)["Body"].read()
+        return {"ContentLength": len(body)}
 
     def put_object(self, Bucket, Key, Body):
         self._check_bucket(Bucket)

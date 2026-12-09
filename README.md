@@ -67,11 +67,13 @@ the bucket verifiably holds every file in it, in every bucket the session
 was filed under; one that does not stays, and the run logs why:
 `kept, not verified in the bucket`, a failed upload, or a bucket it could
 not list. A run lists the first page of each bucket, and the rest only when
-the delete gate checks a stale file or an upload checks for the other storage
-form of what it stored, so a run with nothing to do makes one list request a
-bucket however many objects it holds; until then a file counts as uploaded
-when its manifest entry matches it. A stale file whose object that whole
-listing lacks is kept, and the next run uploads it again. The Claude archiver counts each bucket it cannot list as one
+the delete gate checks a stale file, an upload checks for the other storage
+form of what it stored, or a write's key sorts past the keys listed so far, so
+a run with nothing to do makes one list request a bucket however many objects
+it holds, and no run makes more than one listing of the whole bucket; until
+then a file counts as uploaded when its manifest entry matches it. A stale
+file whose object that whole listing lacks is kept, and the next run uploads
+it again. The Claude archiver counts each bucket it cannot list as one
 failure and names those buckets at the end of its closing line
 (`done — … failures=2 skipped_unknown=0 unreachable=zai,local`); a run whose
 closing line counts any failure exits 1.

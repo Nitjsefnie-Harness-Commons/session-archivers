@@ -308,21 +308,21 @@ def test_an_absent_corrupt_or_wrong_shape_manifest_reads_as_empty(tmp):
 
 def test_a_run_lists_one_page_and_the_whole_bucket_only_for_the_delete_gate(tmp):
     """A list page (1000 keys on R2) is billed: till the gate lists them all an
-    upload trusts its signature and one key is a HEAD; then a signed form the
-    list lacks loses its signature, and a later page keeps this run's writes."""
+    upload trusts its signature and a key past those listed is a HEAD; a write
+    past them lists the rest first, so it never adds a page to the base's."""
     dest, client, _ = _store(_util.FakeS3(_BUCKET, page_size=3))
     src = _write(Path(tmp) / "w.jsonl", "{}\n", days_old=1)
-    client.objects, dest.manifest = {f"k{i:03d}": b"x" * (i + 1) for i in range(10)}, {"w.jsonl.xz": _sig(src)}
+    client.objects, dest.manifest = {f"k{i:03d}": b"x" * (i + 1) for i in range(9)}, {"w.jsonl.xz": _sig(src)}
     assert dest.inventory() == {"k000": 1, "k001": 2, "k002": 3}
     assert not dest.upload_file(src, "w.jsonl"), "skipped on its signature alone"
-    assert not dest.upload_bytes(b"xx", "k001") and not dest.upload_bytes(b"x" * 9, "k008") and dest.upload_bytes(b"y", "k009")
-    assert (client.heads, client.puts, client.pages) == (["k008", "k009"], ["k009"], 1)
-    client.objects["k009"] = b"listed after another write"
+    assert not dest.upload_bytes(b"xx", "k001") and dest.upload_bytes(b"q", "k0010") and not dest.upload_bytes(b"x" * 8, "k007")
+    assert (client.heads, client.puts, client.pages) == (["k007"], ["k0010"], 1), "k0010 sorts inside page 1: absent, no HEAD"
+    assert dest.upload_bytes(b"y", "k009") and (client.heads, client.pages) == (["k007", "k009"], 3), "the base's 3 pages"
     assert not dest.holds(src, "w.jsonl") and dest.manifest == {}, "signed, yet not in the whole list"
-    assert dest.whole_inventory() == {**{f"k{i:03d}": i + 1 for i in range(9)}, "k009": 1}
-    assert dest.upload_bytes(b"z", "k999") and client.heads == ["k008", "k009"], "listed whole, so no HEAD"
+    assert dest.whole_inventory() == {**{f"k{i:03d}": i + 1 for i in range(9)}, "k0010": 1, "k009": 1}
+    assert dest.upload_bytes(b"z", "k999") and client.heads == ["k007", "k009"], "listed whole, so no HEAD"
     dest.manifest = {"w.jsonl.xz": _sig(src)}
-    assert dest.upload_file(src, "w.jsonl") and dest.holds(src, "w.jsonl") and client.pages == 4, "listed whole, a signature alone skips nothing"
+    assert dest.upload_file(src, "w.jsonl") and dest.holds(src, "w.jsonl") and client.pages == 3, "listed whole, a signature alone skips nothing"
 
 
 def _sig(path):
@@ -372,8 +372,9 @@ def test_holds_needs_the_object_and_the_signature_of_the_current_bytes(tmp):
     dest, client, said = _store()
     client.objects, client.fail_page, dest.manifest = {"a": b"", "b": b"", "c": b""}, 2, {"a/plain.bin": _sig(plain)}
     dest.inventory()
-    assert not dest.holds(plain, "a/plain.bin") and not dest.holds(plain, "a/plain.bin"), "page 2 refused"
-    assert (client.pages, dest.manifest, said[0]) == (2, {"a/plain.bin": _sig(plain)}, f"  bucket {_BUCKET!r} not listed whole: RuntimeError('list refused: page 2')"), "a part never reads as the whole"
+    assert dest.upload_file(text, "a/t.jsonl") and not dest.holds(plain, "a/plain.bin") and dest.upload_file(text, "z.jsonl"), "page 2 refused: uploads count"
+    assert (client.pages, client.puts, dest.manifest["a/plain.bin"], said) == (2, ["a/t.jsonl.xz", "z.jsonl.xz"], _sig(plain), [
+        f"  bucket {_BUCKET!r} not listed whole: RuntimeError('list refused: page 2')"]), "its cause logged once, a part never read as the whole"
     plain.unlink()
     assert not dest.holds(plain, "a/plain.bin"), "vanished"
 
@@ -422,19 +423,17 @@ def test_text_is_stored_xz_signed_skipped_unchanged_and_redone_changed(tmp):
     assert lzma.decompress(client.objects["k/wire.jsonl.xz"]) == src.read_bytes()
 
 
-def test_an_incompressible_binary_is_stored_plain_a_compressible_one_xz(tmp):
-    """Storing the first xz would make the object bigger than the file."""
-    dest, client, _ = _store()
-    blob = _incompressible(4096)
-    src = _write(Path(tmp) / "blob.bin", blob)
-    zeros = _write(Path(tmp) / "zeros.bin", b"\0" * 8192)
-    assert dest.upload_file(src, "k/blob.bin")
-    assert dest.upload_file(zeros, "k/zeros.bin")
-    assert client.objects["k/blob.bin"] == blob
-    assert "k/blob.bin.xz" not in client.objects
-    assert dest.remote["k/blob.bin"] == len(blob)
-    assert lzma.decompress(client.objects["k/zeros.bin.xz"]) == b"\0" * 8192
-    assert dest.manifest == {"k/blob.bin": _sig(src), "k/zeros.bin.xz": _sig(zeros)}
+def test_every_write_past_the_listed_page_lists_the_rest_first_never_a_page_more(tmp):
+    """Put first, its key would land on a third page past the base's 2."""
+    blob, zeros, old = (_write(Path(tmp) / n, b) for n, b in (("b.bin", _incompressible(64)), ("z.bin", b"\0" * 8192), ("o.jsonl.xz", b"xz")))
+    for key, write in (("z/b.bin", lambda d: d.upload_file(blob, "z/b.bin")), ("z/z.bin.xz", lambda d: d.upload_file(zeros, "z/z.bin")),
+                       ("z/o.jsonl.xz", lambda d: d.upload_file(old, "z/o.jsonl.xz")), ("z/p.json", lambda d: d.upload_bytes(b"{}", "z/p.json")),
+                       (_STORE.manifest_key(), lambda d: d.manifest.update(k=[1, 2]) or d.save_manifest())):
+        dest, client, _ = _store(_util.FakeS3(_BUCKET, page_size=10))
+        client.objects = {f"k{i:02d}": b"" for i in range(20)}
+        dest.inventory()
+        write(dest)
+        assert (client.puts, len(dest.whole_inventory()), client.pages) == ([key], 21, 2), key
 
 
 def test_the_manifest_object_is_never_compressed_on_the_upload_path(tmp):

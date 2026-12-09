@@ -248,7 +248,7 @@ class Store:
         while self._truncated and self._pages is not None:
             try:
                 self._take(next(self._pages))
-            except Exception as e:  # pylint: disable=broad-except
+            except Exception as e:
                 self.log(f'  bucket {self.bucket!r} not listed whole: {e!r}')
                 self._pages = None
         return None if self._truncated else self.remote
@@ -285,7 +285,7 @@ class Store:
             try:
                 manifest = json.loads(self.client.get_object(
                     Bucket=self.bucket, Key=name)['Body'].read())
-            except Exception:  # pylint: disable=broad-except
+            except Exception:
                 continue
             if isinstance(manifest, dict):
                 self.manifest = manifest
@@ -439,5 +439,5 @@ class Store:
         try:
             self.client.delete_object(Bucket=self.bucket, Key=key)
             self.remote.pop(key, None)
-        except Exception as e:  # pylint: disable=broad-except
+        except Exception as e:
             self.log(f'  {what} delete failed: {key}: {e}')

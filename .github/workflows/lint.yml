@@ -2,10 +2,8 @@ name: lint
 
 # Two gates, one job each so a failure says which tool found it.
 #
-# Style opinions stay off (max-line-length = 10000 in setup.cfg, and .pylintrc
-# disables the formatting and metric checks): these exist for real defects, not
-# formatting preferences. Every disable in .pylintrc names the pattern it is
-# there for.
+# pycodestyle holds lines to setup.cfg's max-line-length; every disable in
+# .pylintrc names the pattern it is there for.
 
 on:
   workflow_call:

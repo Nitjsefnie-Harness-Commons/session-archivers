@@ -1,3 +1,4 @@
+"""Fixtures and hooks every suite shares."""
 import os
 import sys
 from pathlib import Path

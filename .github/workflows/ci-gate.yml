@@ -1,8 +1,9 @@
 name: ci gate
 
 # One check, `aggregate`, reports on every trigger and folds the six gate
-# workflows run below as legs. A docs-only change skips the legs; any other
-# change, or one whose path list cannot be read, runs them all.
+# workflows run below and test-ratchet's report job as legs. A docs-only
+# change skips the legs; any other change, or one whose path list cannot be
+# read, runs them all.
 
 on:
   pull_request:
@@ -107,59 +108,32 @@ jobs:
     permissions:
       contents: read
 
-  diff-coverage:
-    # Information only, so not in aggregate's needs; see the script's docstring.
-    # The comment is posted by coverage-comment.yml from the staged artifact.
-    needs: tests
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && (needs.tests.result == 'success' || needs.tests.result == 'failure') }}
+  report:
+    # Here, not in tests.yml: an environment secret reads empty in a callee.
+    needs: [classify, tests]
+    if: ${{ !cancelled() && needs.classify.result == 'success' && needs.classify.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment: ${{ github.event_name == 'push' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch && format('{0}-push', github.event.repository.default_branch) || '' }}
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: Nitjsefnie-Actions/test-ratchet/report@0d132f68155afa0c2fa30558d4b5bbd919695709 # v2.6.0
         with:
-          # A pattern, not a name: no match downloads nothing and passes.
-          pattern: coverage-xml
-          path: ${{ runner.temp }}/coverage-xml
-
-      - name: Report the coverage of the lines this pull request adds
-        id: report
-        # coverage-comment.yml posts the staged report on the pull request.
-        env:
-          SESSION_ARCHIVERS_TESTS_RESULT: ${{ needs.tests.result }}
-          SESSION_ARCHIVERS_PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          artifact="$RUNNER_TEMP/coverage-xml"
-          if [ ! -d "$artifact" ] || [ -z "$(ls -A "$artifact")" ]; then
-            if [ "$SESSION_ARCHIVERS_TESTS_RESULT" = success ]; then
-              echo "The tests leg succeeded, so it uploaded coverage-xml, yet this run holds none." >&2
-              exit 1
-            fi
-            echo "The tests leg uploaded no coverage XML, so there is no patch coverage to report." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          git -c core.quotePath=false diff --text --no-ext-diff --no-textconv --find-renames --unified=0 HEAD^1 HEAD > "$RUNNER_TEMP/patch.diff"
-          out="$RUNNER_TEMP/diff-coverage"
-          mkdir -p "$out"
-          python3 .github/scripts/diff_coverage.py --coverage "$artifact/coverage.xml" --diff "$RUNNER_TEMP/patch.diff" > "$out/body.md"
-          cat "$out/body.md" >> "$GITHUB_STEP_SUMMARY"
-          printf '%s\n' "$SESSION_ARCHIVERS_PR_NUMBER" > "$out/pr-number.txt"
-          echo "staged=true" >> "$GITHUB_OUTPUT"
-
-      - name: Upload the patch coverage comment
-        if: steps.report.outputs.staged == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: diff-coverage-comment
-          path: ${{ runner.temp }}/diff-coverage/
-          if-no-files-found: error
+          github-token: ${{ github.token }}
+          cell: ubuntu-latest-py3.15
+          times: .github/test-times.json
+          push-key: ${{ secrets.MASTER_PUSH_DEPLOY_KEY }}
 
   aggregate:
-    needs: [classify, tests, lint, types, audit, codeql, actionlint]
+    needs: [classify, tests, report, lint, types, audit, codeql, actionlint]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -200,12 +174,6 @@ jobs:
         uses: Nitjsefnie-Actions/commit-scopes@8de5cf8631e2cbb0069ebf840918c07ff5f05f74 # v1.1.0
         with:
           case-insensitive: 'true'
-
-      - name: Self-test the patch coverage reporter
-        run: python3 .github/scripts/diff_coverage.py --self-test
-
-      - name: Self-test the coverage floor ratchet
-        run: python3 .github/scripts/ratchet_thresholds.py --self-test
 
       - name: Self-test the perf gate
         run: python3 .github/scripts/perf_gate.py --self-test

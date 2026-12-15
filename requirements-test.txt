@@ -3,16 +3,13 @@
 #
 # The package's one runtime dependency, boto3, comes from pyproject.toml. The
 # top-level pins here are:
-#   pytest        runs the suites (`python -m pytest tests/`);
-#   pytest-xdist  the `-n auto` form `python -m pytest -n auto tests/`, the
-#                 only form Nitjsefnie-Actions/test-ratchet runs;
-#   coverage      the gate in tests.yml, which also calls `--format=markdown`
-#                 and `--fail-under` directly so the gate is a step of its own
-#                 and the summary still renders when it is red.
+#   pytest        runs the suites (`python -m pytest tests/`), locally and in
+#                 release.yml's build;
+#   pytest-xdist  the `-n auto` form `python -m pytest -n auto tests/`;
+#   coverage      the local coverage measure CONTRIBUTING.md gives.
 #
-# Coverage runs each suite file under its own `coverage run --parallel-mode`
-# and then combines, so a failing file still counts toward the number; the CI
-# coverage job refuses a run in which every file fails instead of reporting it.
+# The `tests` leg does not install this file: test-ratchet's run installs its
+# own pinned pytest, pytest-cov and pytest-xdist.
 #
 # Hash-pinned and installed with --require-hashes, like requirements-dev.txt;
 # every release file of the pin is listed, so it installs on any platform.

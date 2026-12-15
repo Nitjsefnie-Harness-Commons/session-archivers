@@ -160,8 +160,8 @@ jobs:
         #   - a required gate still unreported at the deadline is named.
         run: |
           required=('lint / pycodestyle' 'lint / pylint' 'types / pyright'
-            'audit / pip-audit' 'codeql / analyze' 'tests / suites'
-            'tests / wheel' 'tests / coverage' aggregate)
+            'audit / pip-audit' 'codeql / analyze' 'tests / plan'
+            'tests / suites' 'tests / wheel' report aggregate)
           gate_of() {
             for gate in "${required[@]}"; do
               case "$1" in "$gate" | "$gate ("*) echo "$gate"; return ;; esac

@@ -20,13 +20,14 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install --require-hashes -r requirements-test.txt
 pip install .
 python -m pytest tests/              # every suite in one process
-python -m pytest -n auto tests/      # and across workers, as CI runs both
+python -m pytest -n auto tests/      # and across workers, as CI runs them
 ```
 
 CI runs the suites on Linux, Windows and macOS on Python 3.14 and 3.15
 (`.github/workflows/tests.yml`). `requires-python` admits 3.14 or newer, and
-`pip install .` refuses anything older. The lint, types, coverage, wheel,
-audit and actionlint jobs run on Python 3.15.
+`pip install .` refuses anything older. The lint, types, wheel, audit and
+actionlint jobs run on Python 3.15, and `report` gates the coverage of the
+`ubuntu-latest-py3.15` cell.
 
 ## The gates, the way CI runs them
 
@@ -43,14 +44,16 @@ git ls-files '*.py' | xargs pycodestyle
 git ls-files '*.py' | xargs pylint --rcfile=.pylintrc
 pyright
 
-# tests, coverage job: each suite file in its own process, then the floor
+# tests, suites and report: CI runs each shard through test-ratchet's run and
+# gates in report, which need a runner; this measures the same files against
+# the floor, each suite file in its own process
 pip install --require-hashes -r requirements-test.txt
 for s in tests/test_*.py; do
   python -m coverage run --parallel-mode --source=session_archivers -m pytest "$s"
 done
 python -m coverage combine
 python -m coverage report --precision=1 --fail-under="$(
-  python .github/scripts/ratchet_thresholds.py floor .github/ci-thresholds.json)"
+  jq -er .coverage.python.floor .github/ci-thresholds.json)"
 
 # tests, wheel job
 pip install --require-hashes -r requirements-build.txt
@@ -92,17 +95,16 @@ git grep -nI -E '^(<{7}( |$)|>{7}( |$)|={7}$)' -- .
 export SESSION_ARCHIVERS_HEAD_SHA="$(git rev-parse HEAD)"
 python3 .github/scripts/gate_base_freshness.py
 
-# ci gate, aggregate job: the patch coverage reporter's parsers, the coverage
-# floor ratchet's rules, the perf gate's rules and the fold on inline fixtures
-python3 .github/scripts/diff_coverage.py --self-test
-python3 .github/scripts/ratchet_thresholds.py --self-test
+# ci gate, aggregate job: the perf gate's rules and the fold on inline fixtures
 python3 .github/scripts/perf_gate.py --self-test
 python3 .github/scripts/aggregate_gate.py --self-test
 ```
 
 - `ci gate` calls `tests`, `lint`, `types`, `audit`, `codeql` and `actionlint`
-  as reusable-workflow legs on every pull request and push to `main`. Its
-  `aggregate` job is green only when every leg succeeded, or was skipped
+  as reusable-workflow legs on every pull request and push to `main`, and
+  `Nitjsefnie-Actions/test-ratchet`'s `report` as a job of its own after
+  `tests`. Its `aggregate` job is green only when every leg and `report`
+  succeeded, or was skipped
   because every changed path is `**/*.md`, `LICENSE` or `.gitignore`
   (`.github/scripts/aggregate_gate.py` folds the results and names the legs
   that decided). On a pull request it is also red when freshly fetched `main`
@@ -148,13 +150,15 @@ python3 .github/scripts/aggregate_gate.py --self-test
   documentation values (`example.com`, `192.0.2.0/24`) for hosts and
   addresses.
 - The coverage floor is a ratchet, not a target, recorded in
-  `.github/ci-thresholds.json` with the total it was set from. On a push to
-  `main` that measures more than 1.5 points above that total, the coverage job
-  stages a raised record (floor 1.5 under the new total, never lower than
-  before) and the `ratchet push` workflow commits it to `main`. A dropped
-  raise returns with the next push that measures more than 1.5 points above
-  the recorded total. A hand raise is an edit to that file; write tests rather
-  than lower it to fit a result.
+  `.github/ci-thresholds.json` with the total it was set from. `report` gates
+  the `ubuntu-latest-py3.15` cell's merged total against the floor at the pull
+  request's base. On a push to `main` whose gate passed and whose artifacts
+  all passed and cover every shard of every cell, a total more than 1.5 points
+  above the recorded one becomes the record, with a floor 1.5 under it unless
+  the old floor is higher, and `report` commits it, with
+  `.github/test-times.json`, as `chore(ratchet): update the test-ratchet
+  records`. A hand raise is an edit to that file; write tests rather than
+  lower it to fit a result.
 - The perf budgets are a ratchet too, recorded in `.github/perf-budget.json`:
   a callgrind instruction count per workload, with the `tolerance` and the
   exact `python` they hold for; take every value from the CI runner's own
@@ -184,24 +188,21 @@ python3 .github/scripts/aggregate_gate.py --self-test
   The check's step summary prints the budget re-recorded from the run's
   counts, the values a deliberate raise takes.
 - `ratchet push` runs when a `ci gate` run on a push to `main` succeeds and
-  commits what that run staged, the coverage raise, the lowered perf budgets
-  or both in one commit whose subject names them, onto freshly fetched `main`
+  commits the lowered perf budgets that run staged onto freshly fetched `main`
   with a deploy key; it checks out and runs no repository code. If `main`
-  moved past the measured commit, a change to any path but those two records
-  makes the measurement stale and drops the run; a change to the records alone
-  is merged three-way, each file on its own, so a hand edit in between
-  survives, and a conflict in either file drops the run, as do a measured
-  commit missing from `main`'s history, a merge that is not valid JSON and a
-  change `main` made to the perf budget's `python`, since the counts were
-  measured under the one it replaced. A push rejected while `main` stood still
-  fails the run; one rejected after `main` moved drops it. A coverage record
-  that does not raise `main`'s (a floor below it, a measured total not above
-  it, another `schema_version` or cell, a value that is not a finite number)
-  or whose floor is above its own measured total fails the run, and so does a
-  perf document that is not a pure lowering of `main`'s (other keys, any other
+  moved past the measured commit, a change to any path but
+  `.github/perf-budget.json` and test-ratchet's records
+  (`.github/ci-thresholds.json`, `.github/test-times.json`) makes the
+  measurement stale and drops the run; a change to the perf budget is merged
+  three-way, so a hand edit in between survives, and a conflict drops the run,
+  as do a measured commit missing from `main`'s history, a merge that is not
+  valid JSON and a change `main` made to the perf budget's `python`, since the
+  counts were measured under the one it replaced. A push rejected while `main`
+  stood still fails the run; one rejected after `main` moved drops it. A perf
+  document that is not a pure lowering of `main`'s (other keys, any other
   field changed, a workload that is not a positive integer at or below
-  `main`'s, none below it). A drop or a refusal of either document pushes
-  nothing the run staged.
+  `main`'s, none below it) fails the run. A drop or a refusal pushes nothing
+  the run staged.
 - Four more workflows check a pull request and need GitHub to run, so they
   have no local command: `pr gate` (the description against
   `.github/PULL_REQUEST_TEMPLATE.md`, Conventional Commits subjects, issue
@@ -216,20 +217,16 @@ python3 .github/scripts/aggregate_gate.py --self-test
   Security tab, not the build.
 - `scorecard` runs the OpenSSF Scorecard weekly (Saturday 02:23 UTC) on the
   default branch and publishes its SARIF to code scanning; it gates nothing.
-  `coverage comment` runs after `ci gate` on a pull request and posts the
-  patch coverage that `ci gate`'s `diff-coverage` job staged as the
-  `diff-coverage-comment` artifact, as a comment that later runs update; it
-  reads two text files and runs no pull-request code.
+  `test-ratchet comment` runs after `ci gate` and, for a pull request from a
+  fork or Dependabot, whose own `report` job cannot comment, runs `report` on
+  that run's artifacts to write the comment; it checks out the default branch
+  and runs nothing from the pull request.
 
 ## CI shapes that differ from the sibling repositories, on purpose
 
 The weekly CI consistency audit compares this repository with the others. These
 differences are kept, each for the reason named here.
 
-- **Suites without `test-ratchet`.** `Nitjsefnie-Actions/test-ratchet`'s `run`
-  takes `runner: pytest`, `vitest` or `node`, and the suites run under pytest,
-  but `tests` still runs `python -m pytest` itself until the action is adopted.
-  The coverage floor ratchet is `ratchet_thresholds.py` with `ratchet-push.yml`.
 - **`release.yml` without a gate-waiting job.** `tag.yml` waits for the gates
   and `ci gate`'s `aggregate` on the commit before it pushes `vX.Y.Z`, so the
   tag a release runs on has already passed them; `release.yml`'s `build` then

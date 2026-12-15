@@ -11,7 +11,7 @@ import os
 import sys
 from typing import Any
 
-LEGS = ('tests', 'lint', 'types', 'audit', 'codeql', 'actionlint')
+LEGS = ('tests', 'report', 'lint', 'types', 'audit', 'codeql', 'actionlint')
 JOBS = ('classify', *LEGS)
 
 

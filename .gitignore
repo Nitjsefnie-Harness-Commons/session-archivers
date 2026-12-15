@@ -48,20 +48,18 @@
 !/.github/perf-budget.json
 !/.github/scripts/
 !/.github/scripts/aggregate_gate.py
-!/.github/scripts/diff_coverage.py
 !/.github/scripts/gate_base_freshness.py
 !/.github/scripts/perf_gate.py
 !/.github/scripts/perf_gate_selftest.py
 !/.github/scripts/perf_workloads.py
-!/.github/scripts/ratchet_thresholds.py
 !/.github/size-baseline.json
+!/.github/test-times.json
 !/.github/workflows/actionlint.yml
 !/.github/workflows/audit.yml
 !/.github/workflows/ci-gate.yml
 !/.github/workflows/claim.yml
 !/.github/workflows/codeql.yml
 !/.github/workflows/comment-share.yml
-!/.github/workflows/coverage-comment.yml
 !/.github/workflows/lint.yml
 !/.github/workflows/pin-guard.yml
 !/.github/workflows/pr-gate.yml
@@ -71,6 +69,7 @@
 !/.github/workflows/secrets.yml
 !/.github/workflows/size-baseline.yml
 !/.github/workflows/tag.yml
+!/.github/workflows/test-ratchet-comment.yml
 !/.github/workflows/tests.yml
 !/.github/workflows/types.yml
 

@@ -1,10 +1,10 @@
 name: ratchet push
 
-# Pushes the coverage floor raise and the lowered perf budgets tests.yml stages
-# on a main push; top-level, as the main-push secret reads empty in
-# ci-gate.yml's callees. No repository code runs: main is fetched into a bare
-# repository, the commit is built with git plumbing and the JSON is checked by
-# python3 -I. CONTRIBUTING.md says when main moving drops a run.
+# Pushes the lowered perf budgets tests.yml stages on a main push; top-level,
+# as the main-push secret reads empty in ci-gate.yml's callees. No repository
+# code runs: main is fetched into a bare repository, the commit is built with
+# git plumbing and the JSON is checked by python3 -I. CONTRIBUTING.md says
+# when main moving drops a run.
 
 on:
   workflow_run:  # zizmor: ignore[dangerous-triggers]
@@ -44,35 +44,13 @@ jobs:
           names="$(gh api -H 'Cache-Control: no-cache' --paginate \
             "repos/$SESSION_ARCHIVERS_REPO/actions/runs/$SESSION_ARCHIVERS_RUN_ID/artifacts" \
             --jq '.artifacts[] | select(.expired != true) | .name')"
-          coverage=false
           perf=false
-          if grep -qx 'ratchet-push' <<< "$names"; then
-            coverage=true
-            mkdir "$RUNNER_TEMP/ratchet-data"
-          fi
           if grep -qx 'ratchet-push-perf' <<< "$names"; then
             perf=true
             mkdir "$RUNNER_TEMP/ratchet-data-perf"
           fi
-          staged=false
-          if [ "$coverage" = true ] || [ "$perf" = true ]; then
-            staged=true
-          fi
-          {
-            echo "coverage=$coverage"
-            echo "perf=$perf"
-            echo "staged=$staged"
-          } >> "$GITHUB_OUTPUT"
-          echo "ratchet-push artifact present: $coverage; ratchet-push-perf artifact present: $perf"
-
-      - name: Download the staged raise
-        if: steps.list.outputs.coverage == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ratchet-push
-          path: ${{ runner.temp }}/ratchet-data
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ github.token }}
+          echo "perf=$perf" >> "$GITHUB_OUTPUT"
+          echo "ratchet-push-perf artifact present: $perf"
 
       - name: Download the lowered perf budgets
         if: steps.list.outputs.perf == 'true'
@@ -84,13 +62,11 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Push the staged records to main
-        if: steps.list.outputs.staged == 'true'
+        if: steps.list.outputs.perf == 'true'
         env:
           SESSION_ARCHIVERS_MASTER_PUSH_DEPLOY_KEY: ${{ secrets.MASTER_PUSH_DEPLOY_KEY }}
           SESSION_ARCHIVERS_REPO: ${{ github.repository }}
           SESSION_ARCHIVERS_BASE: ${{ github.event.workflow_run.head_sha }}
-          SESSION_ARCHIVERS_COVERAGE: ${{ steps.list.outputs.coverage }}
-          SESSION_ARCHIVERS_PERF: ${{ steps.list.outputs.perf }}
         run: |
           # Never fall back to a token.
           if [ -z "$SESSION_ARCHIVERS_MASTER_PUSH_DEPLOY_KEY" ]; then
@@ -98,17 +74,13 @@ jobs:
             exit 1
           fi
           base="$SESSION_ARCHIVERS_BASE"
-          coverage_file=.github/ci-thresholds.json
           perf_file=.github/perf-budget.json
-          coverage_staged="$RUNNER_TEMP/ratchet-data/ci-thresholds.json"
+          # test-ratchet's report commits these during the measured run itself.
+          coverage_file=.github/ci-thresholds.json
+          times_file=.github/test-times.json
           perf_staged="$RUNNER_TEMP/ratchet-data-perf/perf-budget.json"
-          if [ "$SESSION_ARCHIVERS_COVERAGE" = true ] && [ ! -f "$coverage_staged" ]; then
-            echo "the ratchet-push artifact carries no ci-thresholds.json" >&2
-            exit 1
-          fi
           perf_base="$RUNNER_TEMP/ratchet-data-perf/base.txt"
-          if [ "$SESSION_ARCHIVERS_PERF" = true ] && { [ ! -f "$perf_staged" ] || [ ! -f "$perf_base" ] ||
-              [ "$(cat "$perf_base")" != "$base" ]; }; then
+          if [ ! -f "$perf_staged" ] || [ ! -f "$perf_base" ] || [ "$(cat "$perf_base")" != "$base" ]; then
             echo "the ratchet-push-perf artifact carries no perf-budget.json, or no base.txt naming $base" >&2
             exit 1
           fi
@@ -131,36 +103,11 @@ jobs:
           fetched="$(git -C "$repo" rev-parse FETCH_HEAD)"
           if [ "$fetched" != "$base" ]; then
             moved="$(git -C "$repo" diff --name-only "$base" "$fetched" -- \
-              ":(exclude)$coverage_file" ":(exclude)$perf_file")" \
+              ":(exclude)$perf_file" ":(exclude)$coverage_file" ":(exclude)$times_file")" \
               || drop "the measured commit $base is not in main's history"
-            [ -z "$moved" ] || drop "main changed more than $coverage_file and $perf_file since the measured commit"
+            [ -z "$moved" ] || drop "main changed more than $perf_file, $coverage_file and $times_file since the measured commit"
           fi
           # The tests job's code wrote the staged files and no one reviews this commit.
-          validate_coverage() {
-          python3 -I - "$@" <<'PY'
-          import json
-          import math
-          import sys
-
-          try:
-              with open(sys.argv[1], encoding='utf-8') as merged:
-                  new = json.load(merged)
-          except ValueError:
-              sys.exit(3)
-          with open(sys.argv[2], encoding='utf-8') as fetched:
-              old = json.load(fetched)
-          new_py, old_py = new['coverage']['python'], old['coverage']['python']
-          for key in ('floor', 'measured'):
-              if type(new_py[key]) not in (int, float) or not math.isfinite(new_py[key]):
-                  sys.exit(f'refusing: coverage.python.{key} is not a finite number')
-          if new['schema_version'] != old['schema_version'] or new_py['cell'] != old_py['cell']:
-              sys.exit("refusing: schema_version or coverage.python.cell differs from main's")
-          if new_py['floor'] < old_py['floor'] or new_py['measured'] <= old_py['measured']:
-              sys.exit("refusing: the floor is below main's or the measured total is not above it")
-          if new_py['floor'] > new_py['measured']:
-              sys.exit('refusing: the floor is above its own measured total')
-          PY
-          }
           validate_perf() {
           python3 -I - "$@" <<'PY'
           import json
@@ -229,31 +176,20 @@ jobs:
             [ "$rc" = 0 ] || exit 1
             changed+=("$1")
           }
-          if [ "$SESSION_ARCHIVERS_COVERAGE" = true ]; then
-            merge_record "$coverage_file" "$coverage_staged" validate_coverage
-          fi
-          if [ "$SESSION_ARCHIVERS_PERF" = true ]; then
-            merge_record "$perf_file" "$perf_staged" validate_perf
-          fi
+          merge_record "$perf_file" "$perf_staged" validate_perf
           if [ "${#changed[@]}" -eq 0 ]; then
             echo "main already holds everything staged: nothing to commit."
             exit 0
           fi
           git -C "$repo" read-tree "$fetched"
-          carried=()
           for file in "${changed[@]}"; do
             blob="$(git -C "$repo" hash-object -w "$RUNNER_TEMP/current-${file##*/}")"
             git -C "$repo" update-index --cacheinfo "100644,$blob,$file"
-            if [ "$file" = "$coverage_file" ]; then
-              carried+=('raise the coverage floor')
-            else
-              carried+=('lower the perf budgets')
-            fi
           done
           tree="$(git -C "$repo" write-tree)"
           commit="$(git -C "$repo" -c user.name='github-actions[bot]' \
             -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit-tree "$tree" -p "$fetched" -m "chore(ratchet): ${carried[0]}${carried[1]:+ and ${carried[1]}}")"
+            commit-tree "$tree" -p "$fetched" -m "chore(ratchet): lower the perf budgets")"
           if ! git -C "$repo" push --quiet origin "$commit:refs/heads/main"; then
             git -C "$repo" fetch --quiet origin main
             if [ "$fetched" = "$(git -C "$repo" rev-parse FETCH_HEAD)" ]; then

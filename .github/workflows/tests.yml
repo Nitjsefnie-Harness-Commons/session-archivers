@@ -10,6 +10,10 @@ name: tests
 # The dependencies come from pyproject rather than a pinned list: boto3 is the
 # package's own declared requirement, and installing it any other way here
 # would let the two disagree.
+#
+# test-ratchet's report, which gates and records the coverage the suites
+# shards upload, is a job of ci-gate.yml: an environment secret reads empty
+# inside a workflow_call callee.
 
 on:
   workflow_call:
@@ -26,12 +30,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  plan:
+    # Splits the test files into shards balanced by the run times recorded
+    # in .github/test-times.json, or by file size where none is recorded.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: plan
+        uses: Nitjsefnie-Actions/test-ratchet/plan@0d132f68155afa0c2fa30558d4b5bbd919695709 # v2.6.0
+        with:
+          tests: tests/test_*.py
+          times: .github/test-times.json
+          shards: 1
+
   suites:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python: ["3.14", "3.15"]
+        shard: ${{ fromJSON(needs.plan.outputs.matrix).shard }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
 
@@ -46,22 +72,22 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
-      - name: Install the test toolchain
-        run: python -m pip install --require-hashes -r requirements-test.txt
-
       - name: Install the package and its declared dependencies
+        # The run step below installs its own pinned pytest, pytest-cov and
+        # pytest-xdist.
         run: pip install .
 
-      - name: Run every archiver suite in one process
+      - name: Run this shard of every archiver suite with coverage
+        uses: Nitjsefnie-Actions/test-ratchet/run@0d132f68155afa0c2fa30558d4b5bbd919695709 # v2.6.0
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-        run: python -m pytest tests/
-
-      # Its own step: PowerShell's last command alone sets a step's status.
-      - name: Run every archiver suite across workers
-        env:
-          PYTHONDONTWRITEBYTECODE: "1"
-        run: python -m pytest -n auto tests/
+        with:
+          runner: pytest
+          tests: tests/test_*.py
+          times: .github/test-times.json
+          cell: ${{ matrix.os }}-py${{ matrix.python }}
+          shard: ${{ matrix.shard }}
+          source: session_archivers
 
   wheel:
     # Proves the published artifact, not just the checkout: an import that
@@ -99,129 +125,6 @@ jobs:
         with:
           name: wheel
           path: dist/*.whl
-
-  coverage:
-    # A JOB of its own, not steps inside the matrix above: the matrix is
-    # 3 OSes x 2 Pythons, and coverage of the same code six times over
-    # tells you the same number six times. One run, on one Python
-    # and the cheapest runner.
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.15"
-          cache: pip
-          cache-dependency-path: requirements-*.txt
-
-      - name: Install the coverage toolchain and the project
-        run: |
-          python -m pip install --require-hashes -r requirements-test.txt
-          # `.` too, for the project's own runtime dependencies. Without it a
-          # suite that IMPORTS the package cannot import it at all, every
-          # suite dies on ModuleNotFoundError, and the job goes on to report
-          # the resulting 1% as though it were a measurement. The tests put
-          # the repo root on sys.path themselves, so the source tree is still
-          # what gets measured — this install is here for the deps.
-          python -m pip install .
-
-      - name: Measure
-        id: measure
-        env:
-          PYTHONDONTWRITEBYTECODE: "1"
-        # One pytest process per file, --parallel-mode, then combined: the
-        # per-file verdict lets a failing file still count and every file
-        # failing be refused below. A failing suite does not fail this job:
-        # tests.yml above owns that verdict, and the gate below is about how
-        # much code was reached.
-        run: |
-          shopt -s nullglob
-          suites=(tests/test_*.py)
-          if [ "${#suites[@]}" -eq 0 ]; then
-            echo "no suites found — refusing to report 0% as a pass" >&2
-            exit 1
-          fi
-          failed=0
-          for suite in "${suites[@]}"; do
-            echo "::group::$suite"
-            if ! python -m coverage run --parallel-mode --source=session_archivers -m pytest "$suite"; then
-              echo "  (suite did not pass; its coverage still counts)"
-              failed=$(( failed + 1 ))
-            fi
-            echo "::endgroup::"
-          done
-
-          # A FAILING suite is fine here — tests.yml above owns that verdict,
-          # and a test that fails still executed the lines it reached. Every
-          # suite failing is a different thing: it means nothing ran, and the
-          # number below would describe no program at all. That is not a low
-          # coverage result to gate on, it is a broken job, and it has
-          # happened — an uninstalled runtime dependency killed every suite at
-          # import and the job reported 1%.
-          if [ "$failed" -eq "${#suites[@]}" ]; then
-            echo "every one of the ${#suites[@]} suites failed — refusing to" >&2
-            echo "report a coverage number for a program that did not run." >&2
-            exit 1
-          fi
-
-          python -m coverage combine
-
-      - name: Coverage summary
-        # Renders whether or not the gate below passes — a coverage
-        # regression is only actionable if you can see WHICH file lost
-        # lines, and re-reading a scrolled CI log to find that is exactly
-        # the friction that gets a gate disabled.
-        if: ${{ !cancelled() && steps.measure.conclusion == 'success' }}
-        run: |
-          {
-            echo '### Coverage'
-            echo
-            python -m coverage report --format=markdown --precision=1
-          } >> "$GITHUB_STEP_SUMMARY"
-          python -m coverage xml -o coverage.xml
-
-      - name: Upload coverage.xml
-        if: ${{ !cancelled() && steps.measure.conclusion == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coverage-xml
-          path: coverage.xml
-          if-no-files-found: error
-
-      - name: Coverage gate
-        if: ${{ !cancelled() && steps.measure.conclusion == 'success' }}
-        # The floor is data in .github/ci-thresholds.json, raised by
-        # ratchet-push.yml; never lower it to make a red build green.
-        run: |
-          floor="$(python .github/scripts/ratchet_thresholds.py floor .github/ci-thresholds.json)"
-          python -m coverage report --fail-under="$floor" --precision=1
-
-      - name: Stage a coverage floor raise
-        id: stage
-        # Main pushes only (the caller's event under ci-gate.yml): a pull
-        # request measures a merge tree main never holds.
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          measured="$(python -m coverage report --format=total --precision=1)"
-          python .github/scripts/ratchet_thresholds.py stage .github/ci-thresholds.json \
-            --measured "$measured" --out-dir "$RUNNER_TEMP/ratchet-push"
-          if [ -f "$RUNNER_TEMP/ratchet-push/ci-thresholds.json" ]; then
-            echo "staged=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Upload the staged raise
-        if: steps.stage.outputs.staged == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ratchet-push
-          path: ${{ runner.temp }}/ratchet-push/ci-thresholds.json
-          if-no-files-found: error
-          retention-days: 1
 
   perf:
     # Instructions retired under callgrind, never wall-clock time, per

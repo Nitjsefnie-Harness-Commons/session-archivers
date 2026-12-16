@@ -129,6 +129,7 @@ jobs:
   perf:
     # Instructions retired under callgrind, never wall-clock time, per
     # workload against .github/perf-budget.json; see .github/scripts/perf_gate.py.
+    # Its recorded image; actionlint lacks it: rhysd/actionlint#682.
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:

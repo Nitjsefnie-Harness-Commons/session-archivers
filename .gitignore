@@ -42,6 +42,7 @@
 !/.github/ISSUE_TEMPLATE/
 !/.github/ISSUE_TEMPLATE/issue.md
 !/.github/PULL_REQUEST_TEMPLATE.md
+!/.github/actionlint.yaml
 !/.github/ci-thresholds.json
 !/.github/comment-share.json
 !/.github/dependabot.yml

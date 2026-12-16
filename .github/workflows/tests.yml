@@ -129,7 +129,7 @@ jobs:
   perf:
     # Instructions retired under callgrind, never wall-clock time, per
     # workload against .github/perf-budget.json; see .github/scripts/perf_gate.py.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -154,11 +154,23 @@ jobs:
 
       - name: Install valgrind
         run: |
-          sudo apt-get update -o Acquire::Retries=5
-          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=5 valgrind
+          # Valgrind comes from Ubuntu. Ignore unrelated runner image repositories.
+          ubuntu=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources
+                  -o Dir::Etc::sourceparts=- -o Acquire::Retries=5)
+          sudo apt-get "${ubuntu[@]}" update
+          sudo apt-get "${ubuntu[@]}" install -y --no-install-recommends valgrind
 
       - name: Measure
+        id: measure
         run: python .github/scripts/perf_gate.py measure --out "$RUNNER_TEMP/perf-counts.json"
+
+      - name: Upload the counts
+        if: ${{ !cancelled() && steps.measure.conclusion == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-counts
+          path: ${{ runner.temp }}/perf-counts.json
+          if-no-files-found: error
 
       - name: Check the counts against the budget
         env:

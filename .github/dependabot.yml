@@ -26,8 +26,6 @@ updates:
     commit-message:
       prefix: "ci"
       include: scope
-    labels:
-      - dependencies
 
   # The workflows pin every action to a commit SHA with the version in a
   # trailing comment. A SHA pin does not move at all — which is the point,
@@ -44,6 +42,7 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: "ci"
+      include: scope
     # Grouped so codeql-action's `init` and `analyze`, which must share one
     # version or `analyze` fails, bump in a single pull request. A group
     # covers version updates only unless it names `applies-to`, so security
@@ -56,5 +55,3 @@ updates:
         applies-to: security-updates
         patterns:
           - "*"
-    labels:
-      - dependencies

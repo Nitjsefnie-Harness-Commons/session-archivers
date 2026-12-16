@@ -308,9 +308,9 @@ is valid only with type `ci`, compared case-insensitively; `ci gate` refuses a
 pull request carrying a commit that pairs one with any other type.
 A manifest bump written by hand uses `ci(deps)`, as this repository's own
 manifest commits do; Dependabot's pull requests carry the prefix
-`.github/dependabot.yml` configures (`ci` for both the pip manifests and the
-workflow actions, the pip entry with `include: scope`, so a pip bump is titled
-`ci(deps): Bump …` or `ci(deps-dev): Bump …`).
+`.github/dependabot.yml` configures (`ci` with `include: scope` for both the pip
+manifests and the workflow actions, so a bump is titled `ci(deps): Bump …` or
+`ci(deps-dev): Bump …`).
 
 `__version__` in `session_archivers/__init__.py` is the release. Between
 releases `main` carries a development version, `X.Y.Z.devN`, which the `tag`

@@ -119,7 +119,7 @@ jobs:
           SESSION_ARCHIVERS_TAG: ${{ steps.version.outputs.tag }}
           SESSION_ARCHIVERS_REPO: ${{ github.repository }}
         # On a push an existing tag is the normal case: this version shipped
-        # and the push did not bump it. So a push finding the tag ends green
+        # and the push did not bump it. But a push finding the tag ends green
         # only if its release is published (a draft is an interrupted
         # `gh release create`) or a release.yml run for it is under way: a
         # re-run of a run whose "Start the release" step failed keeps the
@@ -293,9 +293,10 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Moves main off a released version, so no later commit claims the name
-  # of a published wheel: after this run pushed the tag, and on any push
-  # that finds the tag already there, such as one landing after the
-  # release but before main left its version. If main already left it,
+  # of a published wheel: after this run pushed the tag, and on a push
+  # that finds the tag already there with its release published or under
+  # way, such as one landing after the release but before main left its
+  # version. If main already left it,
   # the job stops green. The commit it pushes carries a .dev0 version,
   # which the version step above never tags: no loop.
   bump:

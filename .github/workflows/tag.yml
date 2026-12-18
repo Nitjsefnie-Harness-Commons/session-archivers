@@ -119,13 +119,37 @@ jobs:
           SESSION_ARCHIVERS_TAG: ${{ steps.version.outputs.tag }}
           SESSION_ARCHIVERS_REPO: ${{ github.repository }}
         # On a push an existing tag is the normal case: this version shipped
-        # and the push did not bump it. On a dispatch it means a mistaken
-        # input or a rerun after a partial failure, which wants a human.
+        # and the push did not bump it. So a push finding the tag ends green
+        # only if its release is published (a draft is an interrupted
+        # `gh release create`) or a release.yml run for it is under way: a
+        # re-run of a run whose "Start the release" step failed keeps the
+        # push event, and would otherwise end green with nothing published.
+        # A `gh` error counts as neither, so it fails and can be re-run. On
+        # a dispatch it means a mistaken input or a rerun after a partial
+        # failure, which wants a human.
         run: |
           if gh api -H "Cache-Control: no-cache" \
                "repos/$SESSION_ARCHIVERS_REPO/git/ref/tags/$SESSION_ARCHIVERS_TAG" >/dev/null 2>&1; then
             if [ "$GITHUB_EVENT_NAME" = push ]; then
-              echo "$SESSION_ARCHIVERS_TAG already exists; nothing to tag."
+              error="$RUNNER_TEMP/release-view.err"
+              draft="$(gh release view "$SESSION_ARCHIVERS_TAG" --repo "$SESSION_ARCHIVERS_REPO" \
+                --json isDraft --jq .isDraft 2>"$error" || true)"
+              if [ "$draft" = false ]; then
+                echo "$SESSION_ARCHIVERS_TAG already exists and its release is published; nothing to tag."
+              else
+                running="$(gh run list --repo "$SESSION_ARCHIVERS_REPO" --workflow release.yml \
+                  --branch "$SESSION_ARCHIVERS_TAG" --json status \
+                  --jq 'map(select(.status != "completed")) | length')"
+                if [ "${running:-0}" = 0 ]; then
+                  echo "Tag $SESSION_ARCHIVERS_TAG exists, but has no published release and no" >&2
+                  echo "release.yml run under way (gh release view: isDraft='$draft', stderr below)." >&2
+                  cat "$error" >&2
+                  echo "Start one with \`gh workflow run release.yml --ref $SESSION_ARCHIVERS_TAG\`," >&2
+                  echo "or dispatch release against $SESSION_ARCHIVERS_TAG from the Actions tab." >&2
+                  exit 1
+                fi
+                echo "$SESSION_ARCHIVERS_TAG already exists and $running release.yml run(s) for it are under way; nothing to tag."
+              fi
               echo "free=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi

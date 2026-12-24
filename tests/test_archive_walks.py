@@ -1058,7 +1058,7 @@ def test_codex_stores_no_older_copy_over_a_newer_stored_one_while_anything_is_un
         body = lzma.decompress(client.objects[wire]) if wire in client.objects else None
         assert (body, got, sum("held back" in s for s in said), sum(s.startswith(f"unreadable: {denied} ") for s in said)) == (stored and (head + stored + "\n").encode(), failed, held, failed), (n, said)
         got, last = _codex_walk(sessions, dest, _cutoff())[2], "new" if new.exists() else "old"
-        assert (lzma.decompress(client.objects[wire]), got, [f"first {denied}: " in s for s in said if "held back" in s]) == ((head + last + "\n").encode(), 0, [True] * held), (n, said)
+        assert (lzma.decompress(client.objects[wire]), got, [f"1 path(s) not seen, first {denied}: " in s for s in said if "held back" in s]) == ((head + last + "\n").encode(), 0, [True] * held), (n, said)
 
 
 def _stored(dest, path, key):

@@ -922,10 +922,8 @@ def test_codex_stores_each_keys_newest_rollout_and_deletes_none_of_two(tmp):  # 
     headless = _write(sessions / "rollout-9-9-9-9-9_0-0-0-0-0.jsonl", '{"type": "event_msg"}\n')
     rev7, root9 = (_rollout(sessions, "21", u, {"session_id": u[:9], "cwd": "/p"}, 10) for u in ("7-7-7-7-7_9-9-9-9-9", "9-9-9-9-9"))
     phash, rows = _CODEX.project_hash("/p"), {}
-    # Rows (subagent of row 3, stored rollout, the other): twins, the issue's tie, the
-    # newer moved, a newer .zst either side, two date dirs, a fresh tied subagent. A
-    # rollout is (moved to archived_sessions/, date dir, .zst, days old, extra records);
-    # equal days, equal mtimes. In rows 4, 7, 8 the stored rollout is the smaller one.
+    # Rows (subagent of row 3, stored rollout, the other): twins, the issue's tie, the newer moved, a newer .zst either side, two date dirs, a fresh tied subagent. A rollout is
+    # (moved to archived_sessions/, date dir, .zst, days old, extra records); equal days, equal mtimes. In rows 4, 7, 8 the stored rollout is the smaller one.
     for n, (sub, *pair) in enumerate((
             (0, (0, "21", 0, 10, 1), (0, "21", 1, 9, 0)), (0, (1, "21", 0, 10, 1), (1, "21", 1, 9, 0)), (0, (0, "21", 0, 10, 1), (1, "21", 0, 10, 0)),
             (0, (1, "21", 0, 9, 0), (0, "21", 0, 10, 1)), (0, (0, "21", 1, 9, 1), (1, "21", 0, 10, 0)), (0, (1, "21", 1, 9, 1), (0, "21", 0, 10, 0)),
@@ -1114,7 +1112,8 @@ def test_codex_main_keeps_logs_and_fails_a_rollout_it_cannot_store(tmp):
     whole = path.read_bytes()
     wire = f"sessions/{_CODEX.project_hash('/a')}/1-2-3-4-5/rollouts/6-6-6-6-6/wire.jsonl.xz"
     for n, (body, module, refused, said) in enumerate((
-            (b"not zstd", zstd, (), "unreadable"), (whole, None, (), "unreadable"), (whole[:len(whole) // 2], zstd, (), "unreadable"), (whole + zstd.compress(b"{}\n")[:5], zstd, (), "upload failed"), (whole, zstd, (wire,), "upload failed"))):
+            (b"not zstd", zstd, (), "unreadable"), (whole, None, (), "unreadable"), (whole[:len(whole) // 2], zstd, (), "unreadable"),
+            (whole + zstd.compress(b"{}\n")[:5], zstd, (), "upload failed"),(whole, zstd, (wire,), "upload failed"))):
         _write(path, body, days_old=10)
         client = _util.FakeS3(_BUCKET)
         client.fail_puts.update(refused)

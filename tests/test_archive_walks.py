@@ -1055,7 +1055,7 @@ def test_codex_reads_an_untyped_rollout_and_stores_no_older_copy_over_an_unreada
         _write(new, head + "new\n", days_old=1)
         denied = new if bad == "new" else alt
         with _untyped(new), _denying(builtins if call == "open" else os, call, denied) if call else contextlib.nullcontext(), \
-                mock.patch.object(Path, "exists", lambda path: (call, path) != ("stat", denied) and os.path.lexists(path)):  # Windows asks no os.stat
+                mock.patch.object(Path, "exists", lambda path, hidden=denied if call == "stat" else None: path != hidden and os.path.lexists(path)):  # Windows asks no os.stat
             got = _codex_walk(sessions, dest, _cutoff())[2]
         body = lzma.decompress(client.objects[wire]) if wire in client.objects else None
         assert (body, got, sum("held back" in s for s in said), sum(s.startswith(f"unreadable: {denied} ") for s in said)) == (

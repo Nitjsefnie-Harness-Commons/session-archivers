@@ -432,7 +432,7 @@ def archive_rollouts(dest, cutoff):  # pylint: disable=too-many-locals
     candidates = []
     for key, ranked in by_key.items():
         mtime, _, path = max(ranked)
-        # Only then: tar cuts mtimes to whole seconds, and clocks get corrected.
+        # Only then: tar and clock fixes move mtimes.
         if unseen and dest.signed_newer(key, mtime):
             dest.log(f'  held back, a newer copy was stored and not all could be seen: {path}')
             continue

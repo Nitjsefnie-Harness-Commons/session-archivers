@@ -376,6 +376,11 @@ class Store:
                    and (form in self.remote or (self._truncated and form > self._last))
                    for form in _stored_forms(key))
 
+    def signed_newer(self, key, mtime_ns):
+        '''A form of `key` is signed with a later mtime than `mtime_ns`.'''
+        return any(self.manifest.get(form, [mtime_ns])[0] > mtime_ns
+                   for form in _stored_forms(key))
+
     # --- uploads -------------------------------------------------------------
 
     def upload_file(self, local_path, key, opener=open_binary):

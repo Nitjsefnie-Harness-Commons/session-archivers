@@ -11,8 +11,8 @@ Designed to run hourly via cron. Behaviour per run:
    an old one to, read its session_meta head and derive its key. A .zst
    beside its own .jsonl, which Codex reads, is left out. An entry of
    unreadable type is read too. Upload each key's newest readable rollout's
-   JSONL, sessions/ on an mtime tie, unless the manifest signature matches or
-   an unreadable copy may be newer.
+   JSONL, sessions/ on an mtime tie, unless the manifest signature matches,
+   or is newer while something could not be listed or read.
 3. Delete a sessions/ rollout once the bucket verifiably holds it AND it
    is older than DAYS, unless a live Codex writer still holds its
    thread-writer lock or another rollout of its key is on disk. Never one
@@ -406,9 +406,9 @@ def archive_rollouts(dest, cutoff):  # pylint: disable=too-many-locals
     tally = Counter()
     projects = {}
     by_key = {}
-    unread = {}  # rollout id: (mtime, path) of each unreadable copy
+    unseen = []  # listing errors and unreadable rollouts
 
-    for path in find_rollouts():
+    for path in find_rollouts(unseen.append):
         try:
             meta = read_session_meta(path)
             key = rollout_key(path, meta)
@@ -417,11 +417,7 @@ def archive_rollouts(dest, cutoff):  # pylint: disable=too-many-locals
             # Unreadable, like a .zst that will not inflate: kept; run fails.
             dest.log(f'unreadable: {path} err={e}')
             tally['failed'] += 1
-            try:
-                mtime = path.stat().st_mtime_ns
-            except OSError:
-                mtime = float('inf')  # unknown: may be the newest
-            unread.setdefault(rollout_id(path), []).append((mtime, path))
+            unseen.append(e)
             continue
         if key is None or meta is None:
             # No session_meta: a truncated or still-opening rollout. Left in
@@ -436,9 +432,9 @@ def archive_rollouts(dest, cutoff):  # pylint: disable=too-many-locals
     candidates = []
     for key, ranked in by_key.items():
         mtime, _, path = max(ranked)
-        newest, other = max(unread.get(rollout_id(path), [(mtime, None)]))
-        if mtime < newest:
-            dest.log(f'  held back, an unreadable copy may be newer ({other}): {path}')
+        # Only then: tar cuts mtimes to whole seconds, and clocks get corrected.
+        if unseen and dest.signed_newer(key, mtime):
+            dest.log(f'  held back, a newer copy was stored and not all could be seen: {path}')
             continue
         try:
             if dest.upload_file(path, key, opener=_open_rollout):

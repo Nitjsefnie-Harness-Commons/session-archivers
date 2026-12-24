@@ -9,9 +9,10 @@ Designed to run hourly via cron. Behaviour per run:
 2. For every rollout under ~/.codex/sessions/YYYY/MM/DD/ or
    ~/.codex/archived_sessions/, .jsonl or the .jsonl.zst Codex compresses
    an old one to, read its session_meta head and derive its key. A .zst
-   beside its own .jsonl, which Codex reads, is left out. Upload the JSONL of
-   each key's newest remaining rollout, the sessions/ one on an mtime tie
-   (skipped while its manifest signature matches).
+   beside its own .jsonl, which Codex reads, is left out. An entry of
+   unreadable type is read too. Upload each key's newest readable rollout's
+   JSONL, sessions/ on an mtime tie, unless the manifest signature matches or
+   an unreadable copy may be newer.
 3. Delete a sessions/ rollout once the bucket verifiably holds it AND it
    is older than DAYS, unless a live Codex writer still holds its
    thread-writer lock or another rollout of its key is on disk. Never one
@@ -200,9 +201,9 @@ def rollout_key(path, meta):
 
 
 def find_rollouts(onerror=None):
-    '''Every rollout, no .zst beside its .jsonl: sessions/ then the flat
-    archived_sessions/, each oldest first. An unlistable directory is skipped,
-    or passed to `onerror`.'''
+    '''Every rollout and entry of unreadable type, no .zst beside its .jsonl:
+    sessions/ then the flat archived_sessions/, each in path order. An
+    unlistable directory is skipped; it and an untyped entry go to `onerror`.'''
     found = lineage.list_rollouts(SESSIONS_DIR, onerror)
     if os.path.lexists(ARCHIVED_SESSIONS_DIR):
         found += lineage.list_rollouts(ARCHIVED_SESSIONS_DIR, onerror, flat=True)
@@ -256,7 +257,7 @@ def _threads_on_disk():
         roots.append(ARCHIVED_SESSIONS_DIR)  # Codex creates it on first archive
     keep = set()
     for root in roots:
-        keep.update(rollout_thread_id(p) for p in lineage.walk_files(root, _raise)
+        keep.update(rollout_thread_id(p) for p, _ in lineage.walk_files(root, _raise)
                     if os.path.basename(p).startswith('rollout-') and p.endswith(('.jsonl', '.jsonl.zst')))
     if os.path.lexists(WRITER_LOCKS_DIR):
         for name in os.listdir(WRITER_LOCKS_DIR):
@@ -405,6 +406,7 @@ def archive_rollouts(dest, cutoff):  # pylint: disable=too-many-locals
     tally = Counter()
     projects = {}
     by_key = {}
+    unread = {}  # rollout id: (mtime, path) of each unreadable copy
 
     for path in find_rollouts():
         try:
@@ -412,10 +414,14 @@ def archive_rollouts(dest, cutoff):  # pylint: disable=too-many-locals
             key = rollout_key(path, meta)
             mtime = path.stat().st_mtime_ns if key else 0
         except Exception as e:
-            # A head that cannot be read, such as a .zst that will not
-            # inflate: kept, and the run fails.
+            # Unreadable, like a .zst that will not inflate: kept; run fails.
             dest.log(f'unreadable: {path} err={e}')
             tally['failed'] += 1
+            try:
+                mtime = path.stat().st_mtime_ns
+            except OSError:
+                mtime = float('inf')  # unknown: may be the newest
+            unread.setdefault(rollout_id(path), []).append((mtime, path))
             continue
         if key is None or meta is None:
             # No session_meta: a truncated or still-opening rollout. Left in
@@ -429,7 +435,11 @@ def archive_rollouts(dest, cutoff):  # pylint: disable=too-many-locals
 
     candidates = []
     for key, ranked in by_key.items():
-        path = max(ranked)[2]
+        mtime, _, path = max(ranked)
+        newest, other = max(unread.get(rollout_id(path), [(mtime, None)]))
+        if mtime < newest:
+            dest.log(f'  held back, an unreadable copy may be newer ({other}): {path}')
+            continue
         try:
             if dest.upload_file(path, key, opener=_open_rollout):
                 tally['uploaded'] += 1

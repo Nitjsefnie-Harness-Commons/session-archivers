@@ -1029,15 +1029,14 @@ def test_codex_keeps_every_stale_rollout_while_a_fork_cannot_be_read_or_listed(t
 
 
 def test_codex_stores_no_older_copy_over_a_newer_stored_one_while_anything_is_unseen(tmp):  # pylint: disable=too-many-locals
-    """`new` in sessions/ and an older `alt`: archived, in another date dir, or its .zst twin. A row stores
-    `first`, then walks as `how` says, then walks again with everything readable."""
+    """`new` in sessions/, an older `alt` (archived, another date dir, .zst twin): store `first`, walk as `how` says, walk with all readable."""
     head, name = json.dumps({"type": "session_meta", "payload": {"session_id": "1-1-1-1-1", "cwd": "/p"}}) + "\n", "rollout-2026-08-21T10-00-00-1-1-1-1-1.jsonl"
     wire = f"sessions/{_CODEX.project_hash('/p')}/1-1-1-1-1/wire.jsonl.xz"
     for n, (other, first, how, stored, failed, held) in enumerate((
-            (None, None, "untyped", "new", 0, 0), (None, None, "untyped open", None, 1, 0), ("old", "old", "untyped", "new", 0, 0), ("old", "old", "untyped open", "old", 1, 0),
+            (None, None, "untyped", "new", 0, 0), (None, None, "untyped open", None, 1, 0), ("old", "old", "untyped", "new", 0, 0), ("old", "old", "untyped open", "old", 1, 0), ("old", "new", "headless", "new", 0, 1),
             ("old", "old", "untyped stat", "old", 1, 0), ("old", "old", "untyped open alt", "new", 1, 0), ("zst", None, "untyped open", None, 1, 0), ("zst", None, "untyped stat", "old", 1, 0),
-            ("old", "new", "scandir", "new", 0, 1), ("day", "new", "scandir", "new", 0, 1), ("old", "new", "open", "new", 1, 1), ("old", "new", "untyped open", "new", 1, 1),
-            ("old", "new", "untyped stat", "new", 1, 1), ("old", None, "scandir", "old", 0, 0), ("old", "new", "unlink", "old", 0, 0))):
+            ("old", "new", "scandir", "new", 0, 1), ("day", "new", "scandir", "new", 0, 1), ("old", "new", "open", "new", 1, 1), ("old", "new", "untyped open", "new", 1, 1), ("day", "new", "headless", "new", 0, 1),
+            ("old", "new", "untyped stat", "new", 1, 1), ("old", None, "scandir", "old", 0, 0), ("old", "new", "unlink", "old", 0, 0), ("old", "old", "headless", "old", 0, 0))):
         sessions, (dest, client, said) = Path(tmp) / str(n) / "sessions", _dest()
         new, words = sessions / "2026" / "08" / "21" / name, how.split()
         alt = {"old": sessions.parent / "archived_sessions" / name, "day": sessions / "2026" / "08" / "20" / name}.get(other, new.with_name(name + ".zst"))
@@ -1048,17 +1047,18 @@ def test_codex_stores_no_older_copy_over_a_newer_stored_one_while_anything_is_un
         _write(new, head + "new\n", days_old=1)
         if first == "new":
             _codex_walk(sessions, dest, _cutoff())
-        if how == "unlink":
-            new.unlink()
+        {"unlink": new.unlink, "headless": lambda path=new: _write(path, "new\n")}.get(how, lambda: None)()
         call = next((word for word in words if word in ("open", "stat", "scandir")), None)
         denied = new.parent if call == "scandir" else alt if "alt" in words else new
         with _untyped(new) if "untyped" in words else contextlib.nullcontext(), _denying(builtins if call == "open" else os, call, denied) if call else contextlib.nullcontext(), \
                 mock.patch.object(Path, "exists", lambda path, hidden=denied if call == "stat" else None: path != hidden and os.path.lexists(path)):  # Windows asks no os.stat
             got = _codex_walk(sessions, dest, _cutoff())[2]
+        if how == "headless":
+            _write(new, head + "new\n", days_old=1)
         body = lzma.decompress(client.objects[wire]) if wire in client.objects else None
         assert (body, got, sum("held back" in s for s in said), sum(s.startswith(f"unreadable: {denied} ") for s in said)) == (stored and (head + stored + "\n").encode(), failed, held, failed), (n, said)
         got, last = _codex_walk(sessions, dest, _cutoff())[2], "new" if new.exists() else "old"
-        assert (lzma.decompress(client.objects[wire]), got, sum("held back" in s for s in said)) == ((head + last + "\n").encode(), 0, held), (n, said)
+        assert (lzma.decompress(client.objects[wire]), got, [f"first {denied}: " in s for s in said if "held back" in s]) == ((head + last + "\n").encode(), 0, [True] * held), (n, said)
 
 
 def _stored(dest, path, key):

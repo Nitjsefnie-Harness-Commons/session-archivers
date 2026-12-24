@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def walk_files(root, onerror, flat=False):
-    '''os.walk's files; an unreadable type goes to `onerror`.'''
+    '''os.walk's files; unreadable types go to `onerror`.'''
     todo = [os.fspath(root)]
     while todo:
         files, dirs, errors = [], [], []
@@ -19,7 +19,7 @@ def walk_files(root, onerror, flat=False):
                         if not os.path.islink(entry.path):
                             errors.append(e)
                             continue
-                        is_dir = False  # a link hides nothing
+                        is_dir = False  # links hide nothing
                     (dirs if is_dir else files).append(entry.path)
         except OSError as e:
             files, dirs, errors = [], [], [e]
@@ -27,7 +27,7 @@ def walk_files(root, onerror, flat=False):
             for error in errors:
                 onerror(error)
         yield from files
-        if not flat:  # a nested file would be deleted as a sessions/ one
+        if not flat:  # flat: a nested file would be deleted as a sessions/ one
             todo += [path for path in dirs if not os.path.islink(path)]
 
 

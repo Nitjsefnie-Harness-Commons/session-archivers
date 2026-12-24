@@ -132,11 +132,15 @@ that one, leaves the `.zst` untouched, and deletes neither while both exist.
 Any other copies of one rollout that share a key, such as its file in
 `sessions/` and another in `archived_sessions/` after a move that stopped part
 way, or the same name in two date directories, are stored once, from the
-newest by modification time (the `sessions/` one on a tie), and none of them
-is deleted while another is on disk; a stale `sessions/` one is logged as kept
-on every run. A rollout that cannot be opened or read, including a `.zst` that
-will not inflate or that a Python built without `compression.zstd` cannot
-read, is kept, logged and counted as a failure. A thread is retired whole: a
+newest readable one by modification time (the `sessions/` one on a tie), and
+none of them is deleted while another is on disk; a stale `sessions/` one is
+logged as kept on every run. A rollout that cannot be opened or read,
+including a `.zst` that will not inflate or that a Python built without
+`compression.zstd` cannot read, is kept, logged and counted as a failure. An
+older copy of it waits while it may be the newer one (by modification time, or
+because its time cannot be read), and the hold-back is logged. An entry whose
+type cannot be read, whatever its name, is read like a rollout, and fails the
+same way if it cannot be, as a directory does. A thread is retired whole: a
 revert reads the rollout it was made from, so a rollout past the retention
 gate is deleted only together with every other rollout of its thread (a
 subagent is a thread of its own) on disk, and while any of them is kept for
@@ -153,9 +157,10 @@ cannot open or read a rollout, or whose Python cannot read a `.jsonl.zst` (one
 built without `compression.zstd`), cannot tell which rollout it names (a
 `.zst` that will not inflate is no such case: it names none, as Codex cannot
 read it either), and one that cannot list `sessions/`, a directory below it or
-an existing `archived_sessions/` cannot tell which rollouts are there. Such a
-run keeps every rollout it would delete and logs why; it still uploads what it
-can list and read, and a directory it cannot list is not counted as a failure.
+an existing `archived_sessions/`, or cannot read the type of an entry in one,
+cannot tell which rollouts are there. Such a run keeps every rollout it would
+delete and logs why; it still uploads what it can list and read, and a
+directory it cannot list is not counted as a failure.
 After the rollout pass it also prunes `~/.codex/thread_history_1.sqlite`,
 Codex's rebuildable projection of the rollouts. Codex cannot read a thread's
 rows there once the rollout is gone, and nothing else deletes them. The prune

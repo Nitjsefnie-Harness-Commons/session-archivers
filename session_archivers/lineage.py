@@ -1,4 +1,4 @@
-"""The stale Codex rollouts a run deletes: none a rollout on disk reads."""
+"""The rollout walk both listings share, and stale-rollout deletion."""
 
 import fnmatch
 import os
@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def walk_files(root, onerror, flat=False):
-    '''os.walk's files; unreadable types go to `onerror`.'''
+    '''(path, typed): os.walk's files and, via `onerror` too, untyped entries.'''
     todo = [os.fspath(root)]
     while todo:
         files, dirs, errors = [], [], []
@@ -18,9 +18,13 @@ def walk_files(root, onerror, flat=False):
                     except OSError as e:
                         if not os.path.islink(entry.path):
                             errors.append(e)
+                            files.append((entry.path, False))
                             continue
                         is_dir = False  # links hide nothing
-                    (dirs if is_dir else files).append(entry.path)
+                    if is_dir:
+                        dirs.append(entry.path)
+                    else:
+                        files.append((entry.path, True))
         except OSError as e:
             files, dirs, errors = [], [], [e]
         if onerror is not None:
@@ -32,10 +36,11 @@ def walk_files(root, onerror, flat=False):
 
 
 def list_rollouts(root, onerror, flat=False):
-    '''`onerror` gets listing errors; `flat` skips subdirs.'''
-    found = [Path(path) for path in walk_files(root, onerror, flat)]
-    return sorted(p for tail in ('', '.zst') for p in found
-                  if fnmatch.fnmatch(p.name, 'rollout-*.jsonl' + tail) and not (tail and p.with_suffix('').exists()))
+    '''Rollouts and untyped entries; no .zst beside its .jsonl.'''
+    found = dict(walk_files(root, onerror, flat))
+    return sorted(Path(path) for path, typed in found.items()
+                  if (not typed or any(fnmatch.fnmatch(os.path.basename(path), 'rollout-*.jsonl' + tail) for tail in ('', '.zst')))
+                  and not (path.endswith('.jsonl.zst') and path.removesuffix('.zst') in found))
 
 
 def retire(dest, ready, listing, facts):

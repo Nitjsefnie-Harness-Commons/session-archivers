@@ -12,7 +12,8 @@ Designed to run hourly via cron. Behaviour per run:
    beside its own .jsonl, which Codex reads, is left out. An entry of
    unreadable type is read too. Upload each key's newest readable rollout's
    JSONL, sessions/ on an mtime tie, unless the manifest signature matches,
-   or is newer while something could not be listed or read.
+   or is newer while something is unseen: not listed or read, or with no
+   readable session_meta, which is not a failure. The log names it.
 3. Delete a sessions/ rollout once the bucket verifiably holds it AND it
    is older than DAYS, unless a live Codex writer still holds its
    thread-writer lock or another rollout of its key is on disk. Never one
@@ -406,9 +407,9 @@ def archive_rollouts(dest, cutoff):  # pylint: disable=too-many-locals
     tally = Counter()
     projects = {}
     by_key = {}
-    unseen = []  # listing errors and unreadable rollouts
+    unseen = []  # paths not listed or read
 
-    for path in find_rollouts(unseen.append):
+    for path in find_rollouts(lambda e: unseen.append(e.filename)):
         try:
             meta = read_session_meta(path)
             key = rollout_key(path, meta)
@@ -417,12 +418,12 @@ def archive_rollouts(dest, cutoff):  # pylint: disable=too-many-locals
             # Unreadable, like a .zst that will not inflate: kept; run fails.
             dest.log(f'unreadable: {path} err={e}')
             tally['failed'] += 1
-            unseen.append(e)
+            unseen.append(str(path))
             continue
         if key is None or meta is None:
-            # No session_meta: a truncated or still-opening rollout. Left in
-            # place; the next run picks it up once the head is written.
+            # No session_meta, as while still opening: unseen, not failed.
             tally['skipped'] += 1
+            unseen.append(str(path))
             continue
         projects[project_hash(meta.get('cwd'))] = meta.get('cwd')
         # Ranked by mtime, a tie to sessions/: Codex writes only there.
@@ -434,7 +435,7 @@ def archive_rollouts(dest, cutoff):  # pylint: disable=too-many-locals
         mtime, _, path = max(ranked)
         # Only then: tar and clock fixes move mtimes.
         if unseen and dest.signed_newer(key, mtime):
-            dest.log(f'  held back, a newer copy was stored and not all could be seen: {path}')
+            dest.log(f'  held back, a newer copy was stored and {len(set(unseen))} not seen, first {unseen[0]}: {path}')
             continue
         try:
             if dest.upload_file(path, key, opener=_open_rollout):

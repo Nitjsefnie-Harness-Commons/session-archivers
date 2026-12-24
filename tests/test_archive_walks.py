@@ -915,11 +915,9 @@ def test_codex_lists_nothing_behind_a_linked_directory_and_reports_no_unreadable
 
 
 def test_codex_stores_each_keys_newest_rollout_and_deletes_none_of_two(tmp):  # pylint: disable=too-many-locals
-    """Two rollouts of one key: Codex reads a .jsonl before its .zst twin, and so does the walk; else (a
-    move to archived_sessions/ that stopped part way, a copy in a second date dir) the bucket holds the
-    newest, larger or not, the sessions/ one on an mtime tie. Neither goes while both exist; a stale
-    `sessions/` one logs why. A key's copies, like a headless rollout (skipped), keep the stale rest of
-    their thread. One marker per project; a subagent's uuid keys it, not the parent's session_id."""
+    """Two rollouts of one key: Codex reads a .jsonl before its .zst twin, and so does the walk; else (a move to archived_sessions/ that stopped part way, a copy in a second date dir) the bucket holds the newest,
+    larger or not, the sessions/ one on an mtime tie. Neither goes while both exist; a stale `sessions/` one logs why. A key's copies, like a headless rollout (skipped), keep the stale rest of their thread. One
+    marker per project; a subagent's uuid keys it, not the parent's session_id."""
     sessions, archived = Path(tmp) / "sessions", Path(tmp) / "archived_sessions"
     headless = _write(sessions / "rollout-9-9-9-9-9_0-0-0-0-0.jsonl", '{"type": "event_msg"}\n')
     rev7, root9 = (_rollout(sessions, "21", u, {"session_id": u[:9], "cwd": "/p"}, 10) for u in ("7-7-7-7-7_9-9-9-9-9", "9-9-9-9-9"))
@@ -957,10 +955,8 @@ def test_codex_stores_each_keys_newest_rollout_and_deletes_none_of_two(tmp):  # 
 
 
 def test_codex_deletes_a_stale_stored_rollout_but_never_an_archived_one(tmp):
-    """Codex unarchives a thread by moving its rollout back into sessions/. A .zst one is stored as the
-    JSONL it inflates to, under the .jsonl key. A dry run uploads nothing, but counts what it would upload
-    as stored, so its preview lists the deletion a real run makes. A revert (<thread-id>_<rollout-id>) has
-    its own key; a thread goes whole; a subagent is a thread of its own."""
+    """Codex unarchives a thread by moving its rollout back into sessions/. A .zst one is stored as the JSONL it inflates to, under the .jsonl key. A dry run uploads nothing, but counts what it would upload as
+    stored, so its preview lists the deletion a real run makes. A revert (<thread-id>_<rollout-id>) has its own key; a thread goes whole; a subagent is a thread of its own."""
     meta, prefix = {"session_id": "1-2-3-4-5", "cwd": "/proj"}, f"sessions/{_CODEX.project_hash('/proj')}/1-2-3-4-5/"
     for zst, sessions in ((False, Path(tmp) / "jsonl" / "sessions"), (True, Path(tmp) / "zst" / "sessions")):
         paths = [_rollout(sessions, "21", "1-2-3-4-5" + tail, meta, 10, zst, n) for n, tail in enumerate(("", "_6-6-6-6-6"))]
@@ -984,8 +980,7 @@ def test_codex_deletes_a_stale_stored_rollout_but_never_an_archived_one(tmp):
         assert [s for s in said if "kept," in s] == [f"  kept, another rollout of its thread is on disk ({paths[1]}): {paths[0]}"], said
 
 
-_FORK = {"session_id": "2-2-2-2-2", "cwd": "/p", "history_mode": "paginated", "forked_from_id": "1-1-1-1-1",
-         "history_base": {"thread_id": "1-1-1-1-1", "end_ordinal_exclusive": 2, "end_byte_offset": 40}}
+_FORK = {"session_id": "2-2-2-2-2", "cwd": "/p", "history_mode": "paginated", "forked_from_id": "1-1-1-1-1", "history_base": {"thread_id": "1-1-1-1-1", "end_ordinal_exclusive": 2, "end_byte_offset": 40}}
 
 
 def test_codex_keeps_a_stale_rollout_a_fork_on_disk_reads_as_its_history_base(tmp):
@@ -997,8 +992,7 @@ def test_codex_keeps_a_stale_rollout_a_fork_on_disk_reads_as_its_history_base(tm
     archived, (moved_dest, _, moved_said) = _write(moved.parent / "archived_sessions" / fork.name, fork.read_bytes()), _dest()
     assert (_codex_walk(issue, dest, _cutoff(7)), _codex_walk(moved, moved_dest, _cutoff(7))) == ((3, 0, 0, 0),) * 2
     dest, client, late_said = _dest()
-    with mock.patch.object(client, "put_object", wraps=client.put_object, side_effect=lambda **put: (
-            "1-1-1-1-1" in put["Key"] and _rollout(late, "21", "2-2-2-2-2", _FORK) and None) or mock.DEFAULT):
+    with mock.patch.object(client, "put_object", wraps=client.put_object, side_effect=lambda **put: ("1-1-1-1-1" in put["Key"] and _rollout(late, "21", "2-2-2-2-2", _FORK) and None) or mock.DEFAULT):
         assert _codex_walk(late, dest, _cutoff(7)) == (2, 0, 0, 0)
     line = "  kept, a rollout on disk reads it as its history base ({}): {}".format
     assert [p.exists() for p in parents] == [True] * 3
@@ -1012,8 +1006,7 @@ def _untyped(denied):
 
     def scandir(path="."):
         with real(path) as entries:
-            return contextlib.nullcontext([SimpleNamespace(name=e.name, path=e.path, is_dir=lambda: _CODEX._raise(PermissionError(13, "denied", str(denied))))
-                                           if Path(e.path) == denied else e for e in entries])
+            return contextlib.nullcontext([SimpleNamespace(name=e.name, path=e.path, is_dir=lambda: _CODEX._raise(PermissionError(13, "denied", str(denied)))) if Path(e.path) == denied else e for e in entries])
     return mock.patch.object(os, "scandir", scandir)
 
 
@@ -1021,8 +1014,7 @@ def _denying(owner, name, denied):
     """`owner.name` raising PermissionError on `denied` alone: a mode-000 path does not stop root or Windows."""
     if name == "is_dir":
         return _untyped(denied)
-    return mock.patch.object(owner, name, wraps=getattr(owner, name), side_effect=lambda path=".", *_, **__: (
-        _CODEX._raise(PermissionError(13, "denied", str(path))) if Path(str(path)) == denied else mock.DEFAULT))
+    return mock.patch.object(owner, name, wraps=getattr(owner, name), side_effect=lambda path=".", *_, **__: (_CODEX._raise(PermissionError(13, "denied", str(path))) if Path(str(path)) == denied else mock.DEFAULT))
 
 
 def test_codex_keeps_every_stale_rollout_while_a_fork_cannot_be_read_or_listed(tmp):
@@ -1038,28 +1030,37 @@ def test_codex_keeps_every_stale_rollout_while_a_fork_cannot_be_read_or_listed(t
         assert str(fork if call == "open" else fork.parent) in lines[0], lines
 
 
-def test_codex_reads_an_untyped_rollout_and_stores_no_older_copy_over_an_unreadable_one(tmp):  # pylint: disable=too-many-locals
-    """The sessions/ rollout is of unreadable type; its other copy is older: an archived one, or its .zst twin."""
+def test_codex_stores_no_older_copy_over_a_newer_stored_one_while_anything_is_unseen(tmp):  # pylint: disable=too-many-locals
+    """`new` in sessions/ and an older `alt`: archived, in another date dir, or its .zst twin. A row stores
+    `first`, then walks as `how` says, then walks again with everything readable."""
     head, name = json.dumps({"type": "session_meta", "payload": {"session_id": "1-1-1-1-1", "cwd": "/p"}}) + "\n", "rollout-2026-08-21T10-00-00-1-1-1-1-1.jsonl"
     wire = f"sessions/{_CODEX.project_hash('/p')}/1-1-1-1-1/wire.jsonl.xz"
-    for n, (other, bad, call, stored, failed, held) in enumerate((
-            (None, "new", None, "new", 0, 0), (None, "new", "open", None, 1, 0), ("old", "new", None, "new", 0, 0), ("old", "new", "open", "old", 1, 1),
-            ("old", "new", "stat", "old", 1, 1), ("old", "old", "open", "new", 1, 0), ("zst", "new", "open", None, 1, 0), ("zst", "new", "stat", None, 1, 1))):
+    for n, (other, first, how, stored, failed, held) in enumerate((
+            (None, None, "untyped", "new", 0, 0), (None, None, "untyped open", None, 1, 0), ("old", "old", "untyped", "new", 0, 0), ("old", "old", "untyped open", "old", 1, 0),
+            ("old", "old", "untyped stat", "old", 1, 0), ("old", "old", "untyped open alt", "new", 1, 0), ("zst", None, "untyped open", None, 1, 0), ("zst", None, "untyped stat", "old", 1, 0),
+            ("old", "new", "scandir", "new", 0, 1), ("day", "new", "scandir", "new", 0, 1), ("old", "new", "open", "new", 1, 1), ("old", "new", "untyped open", "new", 1, 1),
+            ("old", "new", "untyped stat", "new", 1, 1), ("old", None, "scandir", "old", 0, 0), ("old", "new", "unlink", "old", 0, 0))):
         sessions, (dest, client, said) = Path(tmp) / str(n) / "sessions", _dest()
-        new = sessions / "2026" / "08" / "21" / name
-        alt = sessions.parent / "archived_sessions" / name if other == "old" else new.with_name(name + ".zst")
+        new, words = sessions / "2026" / "08" / "21" / name, how.split()
+        alt = {"old": sessions.parent / "archived_sessions" / name, "day": sessions / "2026" / "08" / "20" / name}.get(other, new.with_name(name + ".zst"))
         if other:
             _write(alt, zstd.compress((head + "old\n").encode()) if other == "zst" else head + "old\n", days_old=2)
-        if other == "old":
-            _codex_walk(sessions, dest, _cutoff())  # the bucket holds the older copy
+        if first == "old":
+            _codex_walk(sessions, dest, _cutoff())
         _write(new, head + "new\n", days_old=1)
-        denied = new if bad == "new" else alt
-        with _untyped(new), _denying(builtins if call == "open" else os, call, denied) if call else contextlib.nullcontext(), \
+        if first == "new":
+            _codex_walk(sessions, dest, _cutoff())
+        if how == "unlink":
+            new.unlink()
+        call = next((word for word in words if word in ("open", "stat", "scandir")), None)
+        denied = new.parent if call == "scandir" else alt if "alt" in words else new
+        with _untyped(new) if "untyped" in words else contextlib.nullcontext(), _denying(builtins if call == "open" else os, call, denied) if call else contextlib.nullcontext(), \
                 mock.patch.object(Path, "exists", lambda path, hidden=denied if call == "stat" else None: path != hidden and os.path.lexists(path)):  # Windows asks no os.stat
             got = _codex_walk(sessions, dest, _cutoff())[2]
         body = lzma.decompress(client.objects[wire]) if wire in client.objects else None
-        assert (body, got, sum("held back" in s for s in said), sum(s.startswith(f"unreadable: {denied} ") for s in said)) == (
-            stored and (head + stored + "\n").encode(), failed, held, failed), (n, said)
+        assert (body, got, sum("held back" in s for s in said), sum(s.startswith(f"unreadable: {denied} ") for s in said)) == (stored and (head + stored + "\n").encode(), failed, held, failed), (n, said)
+        got, last = _codex_walk(sessions, dest, _cutoff())[2], "new" if new.exists() else "old"
+        assert (lzma.decompress(client.objects[wire]), got, sum("held back" in s for s in said)) == ((head + last + "\n").encode(), 0, held), (n, said)
 
 
 def _stored(dest, path, key):
@@ -1113,8 +1114,7 @@ def test_codex_main_keeps_logs_and_fails_a_rollout_it_cannot_store(tmp):
     whole = path.read_bytes()
     wire = f"sessions/{_CODEX.project_hash('/a')}/1-2-3-4-5/rollouts/6-6-6-6-6/wire.jsonl.xz"
     for n, (body, module, refused, said) in enumerate((
-            (b"not zstd", zstd, (), "unreadable"), (whole, None, (), "unreadable"), (whole[:len(whole) // 2], zstd, (), "unreadable"),
-            (whole + zstd.compress(b"{}\n")[:5], zstd, (), "upload failed"), (whole, zstd, (wire,), "upload failed"))):
+            (b"not zstd", zstd, (), "unreadable"), (whole, None, (), "unreadable"), (whole[:len(whole) // 2], zstd, (), "unreadable"), (whole + zstd.compress(b"{}\n")[:5], zstd, (), "upload failed"), (whole, zstd, (wire,), "upload failed"))):
         _write(path, body, days_old=10)
         client = _util.FakeS3(_BUCKET)
         client.fail_puts.update(refused)

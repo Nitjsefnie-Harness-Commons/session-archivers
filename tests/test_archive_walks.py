@@ -157,8 +157,7 @@ def _cutoff(days=3):
 
 def _claude_walk(tmp, dest, zai, cutoff, **routes):
     """`archive_projects` over `<tmp>/projects`, caching to providers.json."""
-    with sandbox(_CLAUDE, PROJECTS_DIR=Path(tmp) / "projects",
-                 PROVIDER_CACHE=Path(tmp) / "providers.json"):
+    with sandbox(_CLAUDE, PROJECTS_DIR=Path(tmp) / "projects", PROVIDER_CACHE=Path(tmp) / "providers.json"):
         return _CLAUDE.archive_projects(dest, zai, cutoff, **routes)
 
 
@@ -174,8 +173,7 @@ def _legacy_walk(tmp, dest, cutoff):
         return _KIMI.archive_sessions(dest, cutoff)
 
 
-def _run_main(mod, tmp, argv, client, zai_client=None, local_client=None,
-              openrouter_client=None, refused=(), **attrs):
+def _run_main(mod, tmp, argv, client, zai_client=None, local_client=None, openrouter_client=None, refused=(), **attrs):
     """Drive an archiver's main() with the stub client and a sandboxed tree.
 
     `zai_client` / `local_client` / `openrouter_client` are for the claude
@@ -411,8 +409,7 @@ def test_claude_keeps_a_session_a_route_left_unverified(tmp):  # pylint: disable
         dest, zai = (_SkippingStore(fake, fake.bucket, said.append,
                                     skip=[skip] * (fake.bucket == skipper))
                      for fake in fakes)
-        assert _claude_walk(home, dest, zai,
-                            _cutoff()) == (len(models) * 2 - 1, 0, 0, 0), label
+        assert _claude_walk(home, dest, zai, _cutoff()) == (len(models) * 2 - 1, 0, 0, 0), label
         assert dest.skipped + zai.skipped == [skip], label
         for fake, routed in zip(fakes, (len(models) > 1, True)):
             held = {k + ".xz" for k in keys if (fake.bucket, k) != (skipper, skip)}
@@ -481,8 +478,7 @@ def test_claude_main_fails_the_run_on_a_failed_upload_not_a_manifest_save(tmp):
     """The exit code is what cron reports; a silent 0 hides data loss. A
     failed manifest save loses nothing (the transcripts are already in the
     bucket; only the next run pays), so it is logged and the run exits 0."""
-    for refused, code, said in (("p/s/s.jsonl.xz", 1, "failures=1"),
-                                (_STORE.manifest_key(), 0, "manifest save failed")):
+    for refused, code, said in (("p/s/s.jsonl.xz", 1, "failures=1"), (_STORE.manifest_key(), 0, "manifest save failed")):
         home = Path(tmp) / str(code)
         _write(home / "projects" / "p" / "s.jsonl", _session_body(_claude_entries()))
         client = _util.FakeS3(_BUCKET)
@@ -672,8 +668,7 @@ def test_claude_rescans_a_pre_1_5_cache_entry_for_an_openrouter_session(tmp):
         {f"p/{uuid}": [len(body), [], ["stealth/space-bunny-alpha"]]}))
     dest, zai, client, zai_client, said = _dests()
     openrouter, openrouter_client = _route(_OPENROUTER_BUCKET, said)
-    assert _claude_walk(tmp, dest, zai, _cutoff(),
-                        openrouter_dest=openrouter) == (1, 1, 0, 0)
+    assert _claude_walk(tmp, dest, zai, _cutoff(), openrouter_dest=openrouter) == (1, 1, 0, 0)
     assert not jsonl.exists()
     assert f"p/{uuid}/{uuid}.jsonl.xz" in openrouter_client.objects
     assert client.objects == {} and zai_client.objects == {}
@@ -708,8 +703,7 @@ def test_claude_rescans_a_1_5_cache_skip_for_a_msg_id_openrouter_session(tmp):
                                    ["deepseek/deepseek-v4.1-flash"]]}}))
     dest, zai, client, zai_client, said = _dests()
     openrouter, openrouter_client = _route(_OPENROUTER_BUCKET, said)
-    assert _claude_walk(tmp, dest, zai, _cutoff(),
-                        openrouter_dest=openrouter) == (1, 1, 0, 0)
+    assert _claude_walk(tmp, dest, zai, _cutoff(), openrouter_dest=openrouter) == (1, 1, 0, 0)
     assert not jsonl.exists()
     assert f"p/{uuid}/{uuid}.jsonl.xz" in openrouter_client.objects
     assert client.objects == {} and zai_client.objects == {}
@@ -837,8 +831,7 @@ def test_claude_main_files_each_provider_into_its_own_bucket(tmp):
     assert code == 0
     assert "p/glm-session/glm-session.jsonl.xz" in zai_client.objects
     assert "p/cc-session/cc-session.jsonl.xz" in client.objects
-    for uuid, bucket in (("gguf-session", local_client),
-                         ("or-session", openrouter_client)):
+    for uuid, bucket in (("gguf-session", local_client), ("or-session", openrouter_client)):
         assert f"p/{uuid}/{uuid}.jsonl.xz" in bucket.objects
         assert f"p/{uuid}/{uuid}.jsonl.xz" not in client.objects
     for each in (client, zai_client, local_client, openrouter_client):
@@ -857,15 +850,13 @@ def test_claude_main_survives_a_bucket_it_cannot_list(tmp):
             (models[:1], buckets[3:], 3, 2, 1), (models, buckets[2:], 3, 0, 4),
             (models, buckets, 0, 0, 6)):
         home = Path(tmp) / str(len(refused))
-        jsonl = _write(home / "projects" / "p" / "u.jsonl", _session_for(*routed),
-                       days_old=10)
+        jsonl = _write(home / "projects" / "p" / "u.jsonl", _session_for(*routed), days_old=10)
         _write(home / "projects" / "p" / "u" / "blob.json", "{}")
         orphan = home / "projects" / "p" / "o"
         _write(orphan / "wire.jsonl", _session_for(*routed))
         _age(orphan, 10)
         fakes = [_util.FakeS3(bucket) for bucket in buckets]
-        code, out = _claude_main(home, [], fakes[0], refused=refused, zai_client=fakes[1],
-                                 local_client=fakes[2], openrouter_client=fakes[3])
+        code, out = _claude_main(home, [], fakes[0], refused=refused, zai_client=fakes[1], local_client=fakes[2], openrouter_client=fakes[3])
         assert code == 1, refused
         assert not uploaded or set(fakes[0].objects) == {
             _STORE.manifest_key(), "p/u/u.jsonl.xz", "p/u/data/blob.json.xz",
@@ -885,14 +876,12 @@ def _rollout(sessions, day, uuid, meta, days_old=None, zst=False, turns=0):
     name = f"rollout-2026-08-{day}T10-00-00-{uuid}.jsonl" + ".zst" * zst
     body = (json.dumps({"type": "session_meta", "payload": meta}) + "\n"
             '{"type": "event_msg"}\n' + '{"type": "turn"}\n' * turns).encode()
-    return _write(sessions / "2026" / "08" / day / name,
-                  zstd.compress(body) if zst else body, days_old=days_old)
+    return _write(sessions / "2026" / "08" / day / name, zstd.compress(body) if zst else body, days_old=days_old)
 
 
 def _codex_walk(sessions, dest, cutoff):
     """`archive_rollouts` over `sessions` and its archived_sessions sibling."""
-    with sandbox(_CODEX, SESSIONS_DIR=sessions,
-                 ARCHIVED_SESSIONS_DIR=sessions.parent / "archived_sessions"):
+    with sandbox(_CODEX, SESSIONS_DIR=sessions, ARCHIVED_SESSIONS_DIR=sessions.parent / "archived_sessions"):
         return _CODEX.archive_rollouts(dest, cutoff)
 
 
@@ -914,6 +903,16 @@ def test_codex_finds_what_archived_sessions_holds_without_a_sessions_dir(tmp):
     archived, _ = (_write(Path(tmp) / "archived" / sub / "rollout-x.jsonl.zst", "{}\n") for sub in ("", "nested"))
     with sandbox(_CODEX, SESSIONS_DIR=Path(tmp) / "absent", ARCHIVED_SESSIONS_DIR=archived.parent):
         assert _CODEX.find_rollouts() == [archived]
+
+
+def test_codex_lists_nothing_behind_a_linked_directory_and_reports_no_unreadable_link(tmp):
+    linked = _write(Path(tmp) / "sessions" / "linked" / "rollout-y.jsonl", "{}\n").parent
+    real = os.path.islink  # patched: a real link needs a privilege on Windows
+    with sandbox(_CODEX, SESSIONS_DIR=linked.parent, ARCHIVED_SESSIONS_DIR=Path(tmp) / "absent"), \
+            mock.patch.object(os.path, "islink", lambda path: Path(path) == linked or real(path)):
+        assert _CODEX.find_rollouts(_CODEX._raise) == []
+        with _untyped(linked):  # its target cannot be read: it hides nothing
+            assert _CODEX.find_rollouts(_CODEX._raise) == []
 
 
 def test_codex_stores_each_keys_newest_rollout_and_deletes_none_of_two(tmp):  # pylint: disable=too-many-locals
@@ -952,8 +951,7 @@ def test_codex_stores_each_keys_newest_rollout_and_deletes_none_of_two(tmp):  # 
     for wire, (stored, other) in rows.items():
         assert stored.exists() and other.exists(), wire
         body = stored.read_bytes()
-        assert lzma.decompress(client.objects[wire]) == (
-            zstd.decompress(body) if stored.suffix == ".zst" else body), wire
+        assert lzma.decompress(client.objects[wire]) == (zstd.decompress(body) if stored.suffix == ".zst" else body), wire
     (twin, _), _, (kept, other), (newer, older), *_, (copy7, _), (young, _) = rows.values()
     shared = "  kept, another rollout of its thread is on disk ({}): {}".format
     assert [line for line in said if any(p.name in line for p in (twin, kept, older, young, rev7, root9))
@@ -1147,8 +1145,7 @@ _REALTIME_TRIGGER = """CREATE TRIGGER thread_realtime_items_projection_cleanup
 BEGIN
     DELETE FROM thread_realtime_items WHERE thread_id = OLD.thread_id;
 END"""
-_TABLES = ("thread_items", "thread_realtime_items", "thread_turns",
-           "thread_history_projection_state")
+_TABLES = ("thread_items", "thread_realtime_items", "thread_turns", "thread_history_projection_state")
 
 
 def _thread_id(n):
@@ -1359,8 +1356,7 @@ def test_codex_keeps_a_stale_rollout_a_live_writer_still_holds(tmp):
     locks = Path(tmp) / "locks"
     with sandbox(_CODEX, WRITER_LOCKS_DIR=locks), _held_writer_lock(locks, thread):
         for tail in (".jsonl", ".jsonl.zst", f"_{_thread_id(9)}.jsonl", f"_{_thread_id(9)}.jsonl.zst"):
-            path = _write(Path(tmp) / tail / f"rollout-2026-08-21T10-00-00-{thread}{tail}",
-                          "{}\n", days_old=10)
+            path = _write(Path(tmp) / tail / f"rollout-2026-08-21T10-00-00-{thread}{tail}", "{}\n", days_old=10)
             dest, _, said = _dest()
             _stored(dest, path, "sessions/h/t/wire.jsonl")
             assert not _CODEX._retirable(path, "sessions/h/t/wire.jsonl", dest, _cutoff())

@@ -16,6 +16,7 @@ and then delete, the session history of whoever ran the suite.
 # pylint: disable=too-many-lines,protected-access
 # The archivers are scripts: `_retirable` and `_workdir_from_state` are
 # private because nothing imports them, not because there is an API in front.
+import builtins
 import contextlib
 import hashlib
 import json
@@ -1026,6 +1027,25 @@ def test_codex_keeps_a_stale_rollout_a_fork_on_disk_reads_as_its_history_base(tm
     assert line(archived, parents[2]) in moved_said, moved_said
 
 
+def _denying(owner, name, denied):
+    """`owner.name` raising PermissionError on `denied` alone: a mode-000 path does not stop root or Windows."""
+    return mock.patch.object(owner, name, wraps=getattr(owner, name), side_effect=lambda path=".", *_, **__: (
+        _CODEX._raise(PermissionError(13, "denied", str(path))) if Path(str(path)) == denied else mock.DEFAULT))
+
+
+def test_codex_keeps_every_stale_rollout_while_a_fork_cannot_be_read_or_listed(tmp):
+    """The fork may name the stale parent: it stays, logged; only an unread head fails the run."""
+    for n, (folder, call, failed) in enumerate((("sessions/2026/08/21", "open", 1), ("sessions/2026/08/21", "scandir", 0), ("archived_sessions", "scandir", 0))):
+        sessions, (dest, _, said) = Path(tmp) / str(n) / "sessions", _dest()
+        parent = _rollout(sessions, "20", "1-1-1-1-1", {"session_id": "1-1-1-1-1", "cwd": "/p"}, 10)
+        fork = _write(sessions.parent / folder / "rollout-2026-08-21T10-00-00-2-2-2-2-2.jsonl", json.dumps({"type": "session_meta", "payload": _FORK}) + "\n")
+        with _denying(builtins, "open", fork) if call == "open" else _denying(os, call, fork.parent):
+            walk, _ = _codex_walk(sessions, dest, _cutoff(7)), _codex_walk(sessions, dest, _cutoff(30))
+        lines = [line for line in said if "kept every stale rollout" in line]
+        assert (walk, parent.exists(), len(lines)) == ((2, 0, failed, 0), True, 1), said
+        assert str(fork if failed else fork.parent) in lines[0], lines
+
+
 def _stored(dest, path, key):
     """Seed `dest` as holding `path`'s current bytes compressed at `key`."""
     st = path.stat()
@@ -1054,8 +1074,7 @@ def test_codex_main_archives_and_saves_the_manifest(tmp):
     sessions, db = Path(tmp) / "sessions", _history_db(Path(tmp) / "thread_history_1.sqlite", ["1-2-3-4-5", _thread_id(2)])
     _rollout(sessions, "21", "1-2-3-4-5", {"session_id": "1-2-3-4-5", "cwd": "/proj"})
     client = _util.FakeS3(_BUCKET)
-    code, out = _run_main(_CODEX, tmp, ["archive-codex-sessions", "--days", "3"],
-                          client, SESSIONS_DIR=sessions)
+    code, out = _run_main(_CODEX, tmp, ["archive-codex-sessions", "--days", "3"], client, SESSIONS_DIR=sessions)
     assert code == 0 and client.conditioned == []
     assert f"sessions/{_CODEX.project_hash('/proj')}/1-2-3-4-5/wire.jsonl.xz" in client.objects
     assert _STORE.manifest_key() in client.objects
@@ -1087,8 +1106,7 @@ def test_codex_main_keeps_logs_and_fails_a_rollout_it_cannot_store(tmp):
         client = _util.FakeS3(_BUCKET)
         client.fail_puts.update(refused)
         with mock.patch.dict(sys.modules, {"compression.zstd": module}):
-            code, out = _run_main(_CODEX, tmp, ["archive-codex-sessions"], client,
-                                  SESSIONS_DIR=sessions, LOG_FILE=Path(tmp) / f"{n}.log")
+            code, out = _run_main(_CODEX, tmp, ["archive-codex-sessions"], client, SESSIONS_DIR=sessions, LOG_FILE=Path(tmp) / f"{n}.log")
         assert (code, path.exists(), f"{said}: {path}" in out) == (1, True, True), out
         assert "uploaded=2 deleted=0 failed=1 skipped=0" in out, out
 
@@ -1174,10 +1192,8 @@ def _threads_in(path, table):
 def _codex_home(tmp):
     """Every path the prune reads, under one temp CODEX_HOME."""
     home = Path(tmp) / "codex"
-    return {"SESSIONS_DIR": home / "sessions",
-            "ARCHIVED_SESSIONS_DIR": home / "archived_sessions",
-            "WRITER_LOCKS_DIR": home / "thread-writer-locks",
-            "THREAD_HISTORY_DB": home / "thread_history_1.sqlite"}
+    return {"SESSIONS_DIR": home / "sessions", "ARCHIVED_SESSIONS_DIR": home / "archived_sessions",
+            "WRITER_LOCKS_DIR": home / "thread-writer-locks", "THREAD_HISTORY_DB": home / "thread_history_1.sqlite"}
 
 
 def _home_with_db(tmp, threads, **db_kwargs):
@@ -1188,8 +1204,7 @@ def _home_with_db(tmp, threads, **db_kwargs):
 
 
 def _rollout_file(root, thread_id, suffix=".jsonl"):
-    return _write(root / "2026" / "08" / "21"
-                  / f"rollout-2026-08-21T10-00-00-{thread_id}{suffix}", "{}\n")
+    return _write(root / "2026" / "08" / "21" / f"rollout-2026-08-21T10-00-00-{thread_id}{suffix}", "{}\n")
 
 
 def _prune(dirs, dry_run=False, **extra):
@@ -1224,18 +1239,14 @@ def test_codex_prune_drops_every_table_row_of_a_thread_whose_rollout_is_gone(tmp
     said = _prune(dirs)
     for table in _TABLES:
         assert _threads_in(dirs["THREAD_HISTORY_DB"], table) == [live, zst, reverted_zst, archived], table
-    assert any("thread history: pruned" in line and "thread_items=1" in line
-               and "thread_history_projection_state=1" in line
-               for line in said), said
+    assert any("thread history: pruned" in line and "thread_items=1" in line and "thread_history_projection_state=1" in line for line in said), said
 
 
 def test_codex_prune_reclaims_the_freed_pages_and_truncates_the_wal(tmp):
     """Empty is not absent: no rollout in the sessions dir means no thread is readable."""
-    dirs = _home_with_db(tmp, [_thread_id(n) for n in range(40)],
-                         item_bytes=20000)
+    dirs = _home_with_db(tmp, [_thread_id(n) for n in range(40)], item_bytes=20000)
     db = dirs["THREAD_HISTORY_DB"]
-    # An idle second connection, as a Codex process would hold: without it
-    # the prune's own close would checkpoint and delete the WAL anyway.
+    # An idle second connection, as a Codex process would hold: without it the prune's own close would checkpoint and delete the WAL anyway.
     with contextlib.closing(sqlite3.connect(db)) as idle:
         idle.execute("SELECT count(*) FROM thread_items").fetchall()
         _prune(dirs)
@@ -1266,39 +1277,29 @@ def test_codex_prune_refuses_when_a_rollout_root_cannot_be_listed(tmp):
         if is_file:
             _write(dirs[name], "not a directory")
         said = _prune(dirs)
-        assert _threads_in(dirs["THREAD_HISTORY_DB"], "thread_items") == [
-            _thread_id(1)], (name, is_file)
+        assert _threads_in(dirs["THREAD_HISTORY_DB"], "thread_items") == [_thread_id(1)], (name, is_file)
         assert any("thread history: not pruned" in line for line in said), (name, said)
 
 
 def test_codex_prune_refuses_when_a_walked_dir_cannot_be_listed(tmp):
     """A sessions subdir hides rollouts; the writer-locks dir hides live writers."""
-    for name, sub in (("SESSIONS_DIR", "2026"), ("WRITER_LOCKS_DIR", "")):
+    for name, sub, call in (("SESSIONS_DIR", "2026", "scandir"), ("WRITER_LOCKS_DIR", "", "listdir")):
         dirs = _home_with_db(Path(tmp) / name, [_thread_id(1)])
-        hidden = dirs[name] / sub
-        hidden.mkdir(parents=True, exist_ok=True)
-        os.chmod(hidden, 0)
-        try:
-            if os.access(hidden, os.R_OK):
-                _util.skip("this user can list a mode-000 directory (root, or Windows)")
+        (dirs[name] / sub).mkdir(parents=True, exist_ok=True)
+        with _denying(os, call, dirs[name] / sub):
             said = _prune(dirs)
-        finally:
-            os.chmod(hidden, 0o700)
-        assert _threads_in(dirs["THREAD_HISTORY_DB"], "thread_items") == [
-            _thread_id(1)], name
+        assert _threads_in(dirs["THREAD_HISTORY_DB"], "thread_items") == [_thread_id(1)], name
         assert any("thread history: not pruned" in line for line in said), (name, said)
 
 
 def test_codex_prune_skips_without_error_while_a_writer_holds_the_db(tmp):
     dirs = _home_with_db(tmp, [_thread_id(1)])
-    with contextlib.closing(sqlite3.connect(dirs["THREAD_HISTORY_DB"],
-                                            isolation_level=None)) as writer:
+    with contextlib.closing(sqlite3.connect(dirs["THREAD_HISTORY_DB"], isolation_level=None)) as writer:
         writer.execute("BEGIN IMMEDIATE")
         said = _prune(dirs, DB_TIMEOUT=0.1)
         writer.execute("ROLLBACK")
     assert _threads_in(dirs["THREAD_HISTORY_DB"], "thread_items") == [_thread_id(1)]
-    assert any("thread history: not pruned" in line and "locked" in line
-               for line in said), said
+    assert any("thread history: not pruned" in line and "locked" in line for line in said), said
 
 
 def test_codex_prune_skips_a_table_an_older_schema_lacks(tmp):
@@ -1319,17 +1320,14 @@ def test_codex_prune_without_a_db_logs_and_creates_none(tmp):
     dirs["SESSIONS_DIR"].mkdir(parents=True)
     said = _prune(dirs)
     assert not dirs["THREAD_HISTORY_DB"].exists()
-    assert any("thread history: no thread_history_1.sqlite" in line
-               for line in said), said
+    assert any("thread history: no thread_history_1.sqlite" in line for line in said), said
 
 
 def test_codex_prune_dry_run_counts_and_deletes_nothing(tmp):
     dirs = _home_with_db(tmp, [_thread_id(1), _thread_id(2)])
     said = _prune(dirs, dry_run=True)
-    assert _threads_in(dirs["THREAD_HISTORY_DB"], "thread_items") == [
-        _thread_id(1), _thread_id(2)]
-    assert any("thread history: DRY prune" in line and "thread_items=2" in line
-               for line in said), said
+    assert _threads_in(dirs["THREAD_HISTORY_DB"], "thread_items") == [_thread_id(1), _thread_id(2)]
+    assert any("thread history: DRY prune" in line and "thread_items=2" in line for line in said), said
 
 
 def test_codex_writer_lock_probe_reads_absent_unopenable_and_windows(tmp):
@@ -1359,8 +1357,7 @@ def test_codex_keeps_a_stale_rollout_a_live_writer_still_holds(tmp):
     """A thread idle past the retention gate is still being written, any form, a revert's too."""
     thread = _thread_id(1)
     locks = Path(tmp) / "locks"
-    with sandbox(_CODEX, WRITER_LOCKS_DIR=locks), \
-            _held_writer_lock(locks, thread):
+    with sandbox(_CODEX, WRITER_LOCKS_DIR=locks), _held_writer_lock(locks, thread):
         for tail in (".jsonl", ".jsonl.zst", f"_{_thread_id(9)}.jsonl", f"_{_thread_id(9)}.jsonl.zst"):
             path = _write(Path(tmp) / tail / f"rollout-2026-08-21T10-00-00-{thread}{tail}",
                           "{}\n", days_old=10)

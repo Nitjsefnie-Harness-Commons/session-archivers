@@ -20,6 +20,7 @@ Designed to run hourly via cron. Behaviour per run:
    back, and fails once it is gone. One rollout kept for any reason keeps
    all it reads, in turn: its thread whole, as a revert reads its source,
    and the one its session_meta history_base names, as a fork reads it.
+   None goes while one, or its dir, is unreadable.
 4. Publish one sessions/<hash>/project.json marker per project so the
    dashboard can show a path instead of a hash.
 5. Log a one-liner summary to ~/.codex/archive-codex-sessions.log.
@@ -55,7 +56,7 @@ Flags:
   --days N    retention threshold for the delete gate (default 3)
   --dry-run   preview: upload and delete nothing; still writes lock and log
 
-Exit code: 1 if a .zst would not inflate, an upload (not the manifest) failed
+Exit code: 1 if a rollout was unreadable, an upload (not the manifest) failed
 or the run raised, else 0.
 '''
 
@@ -150,8 +151,8 @@ def read_session_meta(path):
     '''First session_meta payload in a rollout, or None.
 
     Only the head of the file is read, a .zst one inflated as it streams:
-    session_meta is the opening record, and a rollout can be 20MB. A .zst
-    one that will not inflate raises rather than reading as None.
+    session_meta is the opening record, and a rollout can be 20MB. Only a gone
+    file reads as None.
     '''
     zst = Path(path).name.endswith('.zst')
     try:
@@ -171,7 +172,7 @@ def read_session_meta(path):
                 if rec.get('type') == 'session_meta':
                     payload = rec.get('payload')
                     return payload if isinstance(payload, dict) else None
-    except OSError:
+    except FileNotFoundError:
         return None
     return None
 
@@ -198,17 +199,14 @@ def rollout_key(path, meta):
     return f'{prefix}/wire.jsonl' if own == thread_id else f'{prefix}/rollouts/{own}/wire.jsonl'
 
 
-def _rollouts(root, pattern):
-    return sorted(p for tail in ('', '.zst') for p in root.glob(pattern + tail)
-                  if not (tail and p.with_suffix('').exists()))
-
-
-def find_rollouts():
+def find_rollouts(onerror=None):
     '''Every rollout on this machine, .jsonl or .jsonl.zst: sessions/ then
     the flat archived_sessions/, each oldest first. A .zst beside its .jsonl
-    is left out: Codex reads the .jsonl, and it holds the newer bytes.'''
-    return (_rollouts(SESSIONS_DIR, '**/rollout-*.jsonl')
-            + _rollouts(ARCHIVED_SESSIONS_DIR, 'rollout-*.jsonl'))
+    is left out: Codex reads the .jsonl.'''
+    found = lineage.list_rollouts(SESSIONS_DIR, onerror)
+    if os.path.lexists(ARCHIVED_SESSIONS_DIR):
+        found += lineage.list_rollouts(ARCHIVED_SESSIONS_DIR, onerror, flat=True)
+    return found
 
 
 def writer_lock_held(thread_id):
@@ -375,7 +373,7 @@ def _retirable(path, key, dest, cutoff):
 def _history_base(path):
     try:
         meta = read_session_meta(path) or {}
-    except ImportError:
+    except (ImportError, OSError):
         raise
     except Exception:  # Codex cannot read this head either
         meta = {}
@@ -384,10 +382,10 @@ def _history_base(path):
     return base if isinstance(base, str) and base != rollout_id(path) else None
 
 
-def _retire_threads(dest, ready, found):
+def _retire_threads(dest, ready, listing):
     '''Delete each retirable rollout no rollout staying on disk reads (its
     thread, its history_base: step 3), newest name first.'''
-    return lineage.retire(dest, set(ready), found, lambda p: (rollout_thread_id(p), rollout_id(p), _history_base(p)))
+    return lineage.retire(dest, set(ready), listing, lambda p: (rollout_thread_id(p), rollout_id(p), _history_base(p)))
 
 
 def _log_kept_shared(dest, paths, cutoff):
@@ -448,7 +446,7 @@ def archive_rollouts(dest, cutoff):  # pylint: disable=too-many-locals
 
     # Gate and lineage read after every upload: a rollout resumed meanwhile stays.
     ready = [path for path, key in candidates if _retirable(path, key, dest, cutoff)]
-    deleted = _retire_threads(dest, ready, find_rollouts())
+    deleted = _retire_threads(dest, ready, lambda: find_rollouts(_raise))
     m_up, m_failed = _upload_markers(dest, projects)
     return (tally['uploaded'] + m_up, deleted,
             tally['failed'] + m_failed, tally['skipped'])

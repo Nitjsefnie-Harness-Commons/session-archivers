@@ -1,15 +1,35 @@
 """The stale Codex rollouts a run deletes: none a rollout on disk reads."""
 
+import fnmatch
+import os
+from pathlib import Path
 
-def retire(dest, ready, paths, facts):
+
+def list_rollouts(root, onerror, flat=False):
+    '''Sorted; no .zst beside its .jsonl.'''
+    found = []
+    for top, dirs, files in os.walk(root, onerror=onerror):
+        if flat:
+            dirs.clear()
+        found += [Path(top, name) for name in files]
+    return sorted(p for tail in ('', '.zst') for p in found
+                  if fnmatch.fnmatch(p.name, 'rollout-*.jsonl' + tail) and not (tail and p.with_suffix('').exists()))
+
+
+def retire(dest, ready, listing, facts):
     '''`facts(path)`: (thread, rollout id, history base).'''
     if not ready:
+        return 0
+    try:
+        paths = listing()
+    except OSError as e:
+        dest.log(f'  kept every stale rollout this run, as a rollout in {e.filename} may name one as its history base: {e}')
         return 0
     found = {}
     for path in dict.fromkeys([*paths, *ready]):
         try:
             found[path] = facts(path)
-        except ImportError as e:  # Codex may read it; this Python cannot
+        except (ImportError, OSError) as e:  # Codex may read it; this run cannot
             dest.log(f'  kept every stale rollout this run, as {path} may name one as its history base: {e}')
             return 0
     threads, rollouts, kept, deleted = {}, {}, {}, 0

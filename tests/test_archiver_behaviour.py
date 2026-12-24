@@ -27,6 +27,7 @@ from pathlib import Path
 from unittest import mock
 
 import _util
+import pytest
 
 # Imported as a PACKAGE, not by path: these modules use relative imports
 # (`from .settings import ...`), which have no parent package when a file
@@ -139,7 +140,7 @@ def test_retiring_keeps_what_a_staying_rollout_reads_newest_first_dry_run_too(tm
         with mock.patch.object(Path, "unlink", lambda path, failing=failing: _CODEX._raise(OSError("held"))
                                if path.name.endswith(failing) else real_unlink(path)):
             deleted = _CODEX._retire_threads(_STORE.Store(_util.FakeS3("b"), "b", said.append, dry), [
-                paths[name] for name, _, ready in rollouts if ready], sorted(paths[name] for name, _, ready in rollouts if ready != "m"))
+                paths[name] for name, _, ready in rollouts if ready], lambda paths=paths, rollouts=rollouts: sorted(paths[name] for name, _, ready in rollouts if ready != "m"))
         gone = {name for name, _, ready in rollouts if ready == "r" and not dry} - {name for _, name, *_ in lines}
         assert (deleted, {name for name, path in paths.items() if not path.exists()}) == (len(gone), gone), n
         assert said == [said_as[kind].format(*(paths[name] for name in names)) for kind, *names in lines], n
@@ -152,7 +153,7 @@ def test_retiring_keeps_every_stale_rollout_while_this_python_cannot_read_a_head
         {"type": "session_meta", "payload": {"session_id": "2-2-2-2-2", "cwd": "/p"} | _history("1-1-1-1-1")}) + "\n").encode()))
     base, said = _util.write(Path(tmp) / "rollout-2026-08-20T10-00-00-1-1-1-1-1.jsonl", "{}\n"), []
     with mock.patch.object(_CODEX, "_zstd", side_effect=ImportError("no zstd")) as no_zstd:
-        runs = [_CODEX._retire_threads(_STORE.Store(_util.FakeS3("b"), "b", said.append, False), ready, [base, fork])
+        runs = [_CODEX._retire_threads(_STORE.Store(_util.FakeS3("b"), "b", said.append, False), ready, lambda: [base, fork])
                 for ready in ([], [base])]
     assert (runs, base.exists(), no_zstd.call_count) == ([0, 0], True, 1), said
     assert said == [f"  kept every stale rollout this run, as {fork} may name one as its history base: no zstd"]
@@ -175,6 +176,8 @@ def test_read_session_meta_reads_the_first_payload_in_the_head_only(tmp):
             (rec if isinstance(rec, str) else json.dumps(rec)) + "\n" for rec in records))
         assert _CODEX.read_session_meta(path) == expected, records[:2]
     assert _CODEX.read_session_meta(Path(tmp) / "nope.jsonl") is None
+    with pytest.raises(OSError):
+        _CODEX.read_session_meta(Path(tmp))
 
 
 # --- settings resolution -----------------------------------------------------

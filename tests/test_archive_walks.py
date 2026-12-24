@@ -1113,7 +1113,7 @@ def test_codex_main_keeps_logs_and_fails_a_rollout_it_cannot_store(tmp):
     wire = f"sessions/{_CODEX.project_hash('/a')}/1-2-3-4-5/rollouts/6-6-6-6-6/wire.jsonl.xz"
     for n, (body, module, refused, said) in enumerate((
             (b"not zstd", zstd, (), "unreadable"), (whole, None, (), "unreadable"), (whole[:len(whole) // 2], zstd, (), "unreadable"),
-            (whole + zstd.compress(b"{}\n")[:5], zstd, (), "upload failed"),(whole, zstd, (wire,), "upload failed"))):
+            (whole + zstd.compress(b"{}\n")[:5], zstd, (), "upload failed"), (whole, zstd, (wire,), "upload failed"))):
         _write(path, body, days_old=10)
         client = _util.FakeS3(_BUCKET)
         client.fail_puts.update(refused)

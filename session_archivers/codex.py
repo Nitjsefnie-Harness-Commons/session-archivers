@@ -256,10 +256,8 @@ def _threads_on_disk():
         roots.append(ARCHIVED_SESSIONS_DIR)  # Codex creates it on first archive
     keep = set()
     for root in roots:
-        for _, _, files in os.walk(root, onerror=_raise):
-            keep.update(rollout_thread_id(f) for f in files
-                        if f.startswith('rollout-')
-                        and f.endswith(('.jsonl', '.jsonl.zst')))
+        keep.update(rollout_thread_id(p) for p in lineage.walk_files(root, _raise)
+                    if os.path.basename(p).startswith('rollout-') and p.endswith(('.jsonl', '.jsonl.zst')))
     if os.path.lexists(WRITER_LOCKS_DIR):
         for name in os.listdir(WRITER_LOCKS_DIR):
             thread_id = name.removesuffix('.lock')

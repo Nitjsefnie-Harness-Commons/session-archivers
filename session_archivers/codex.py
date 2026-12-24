@@ -13,7 +13,8 @@ Designed to run hourly via cron. Behaviour per run:
    unreadable type is read too. Upload each key's newest readable rollout's
    JSONL, sessions/ on an mtime tie, unless the manifest signature matches,
    or is newer while something is unseen: not listed or read, or with no
-   readable session_meta, which is not a failure. The log names it.
+   readable session_meta, which is not a failure. A held-back copy's log
+   line counts the unseen paths and names the first.
 3. Delete a sessions/ rollout once the bucket verifiably holds it AND it
    is older than DAYS, unless a live Codex writer still holds its
    thread-writer lock or another rollout of its key is on disk. Never one
@@ -407,7 +408,7 @@ def archive_rollouts(dest, cutoff):  # pylint: disable=too-many-locals
     tally = Counter()
     projects = {}
     by_key = {}
-    unseen = []  # paths not listed or read
+    unseen = []  # paths not listed, not read or headless
 
     for path in find_rollouts(lambda e: unseen.append(e.filename)):
         try:
@@ -415,18 +416,19 @@ def archive_rollouts(dest, cutoff):  # pylint: disable=too-many-locals
             key = rollout_key(path, meta)
             mtime = path.stat().st_mtime_ns if key else 0
         except Exception as e:
-            # Unreadable, like a .zst that will not inflate: kept; run fails.
+            # Unreadable, e.g. a bad .zst: kept; run fails.
             dest.log(f'unreadable: {path} err={e}')
             tally['failed'] += 1
             unseen.append(str(path))
             continue
         if key is None or meta is None:
-            # No session_meta, as while still opening: unseen, not failed.
+            # No session_meta: truncated or still opening, so unseen, not failed.
+            # The next run takes it once its head is written.
             tally['skipped'] += 1
             unseen.append(str(path))
             continue
         projects[project_hash(meta.get('cwd'))] = meta.get('cwd')
-        # Ranked by mtime, a tie to sessions/: Codex writes only there.
+        # By mtime, a tie to sessions/: Codex writes only there.
         by_key.setdefault(key, []).append(
             (mtime, path.parent != ARCHIVED_SESSIONS_DIR, path))
 
@@ -435,7 +437,7 @@ def archive_rollouts(dest, cutoff):  # pylint: disable=too-many-locals
         mtime, _, path = max(ranked)
         # Only then: tar and clock fixes move mtimes.
         if unseen and dest.signed_newer(key, mtime):
-            dest.log(f'  held back, a newer copy was stored and {len(set(unseen))} not seen, first {unseen[0]}: {path}')
+            dest.log(f'  held back, a newer copy was stored and {len(set(unseen))} path(s) not seen, first {unseen[0]}: {path}')
             continue
         try:
             if dest.upload_file(path, key, opener=_open_rollout):
@@ -449,7 +451,7 @@ def archive_rollouts(dest, cutoff):  # pylint: disable=too-many-locals
         elif path.parent != ARCHIVED_SESSIONS_DIR:
             candidates.append((path, key))
 
-    # Gate and lineage read after every upload: a rollout resumed meanwhile stays.
+    # Gate, lineage read after every upload: one resumed meanwhile stays.
     ready = [path for path, key in candidates if _retirable(path, key, dest, cutoff)]
     deleted = _retire_threads(dest, ready, lambda: find_rollouts(_raise))
     m_up, m_failed = _upload_markers(dest, projects)

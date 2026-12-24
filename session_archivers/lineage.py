@@ -5,13 +5,35 @@ import os
 from pathlib import Path
 
 
+def walk_files(root, onerror, flat=False):
+    '''os.walk's files; an unreadable type goes to `onerror`.'''
+    todo = [os.fspath(root)]
+    while todo:
+        files, dirs, errors = [], [], []
+        try:
+            with os.scandir(todo.pop()) as entries:
+                for entry in entries:
+                    try:
+                        is_dir = entry.is_dir()
+                    except OSError as e:
+                        if not os.path.islink(entry.path):
+                            errors.append(e)
+                            continue
+                        is_dir = False  # a link hides nothing
+                    (dirs if is_dir else files).append(entry.path)
+        except OSError as e:
+            files, dirs, errors = [], [], [e]
+        if onerror is not None:
+            for error in errors:
+                onerror(error)
+        yield from files
+        if not flat:  # a nested file would be deleted as a sessions/ one
+            todo += [path for path in dirs if not os.path.islink(path)]
+
+
 def list_rollouts(root, onerror, flat=False):
     '''`onerror` gets listing errors; `flat` skips subdirs.'''
-    found = []
-    for top, dirs, files in os.walk(root, onerror=onerror):
-        if flat:  # a nested file would be deleted as a sessions/ one
-            dirs.clear()
-        found += [Path(top, name) for name in files]
+    found = [Path(path) for path in walk_files(root, onerror, flat)]
     return sorted(p for tail in ('', '.zst') for p in found
                   if fnmatch.fnmatch(p.name, 'rollout-*.jsonl' + tail) and not (tail and p.with_suffix('').exists()))
 

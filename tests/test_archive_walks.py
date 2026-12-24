@@ -28,6 +28,7 @@ import sys
 import time
 from compression import zstd
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import _util
@@ -75,8 +76,7 @@ class RoutingS3:  # pylint: disable=too-few-public-methods
             def paginate(self, **kwargs):
                 fake = outer._pick(kwargs["Bucket"])
                 if fake.bucket in outer.refused:
-                    raise ClientError({"Error": {"Code": "NoSuchBucket"}},
-                                      "ListObjectsV2")
+                    raise ClientError({"Error": {"Code": "NoSuchBucket"}}, "ListObjectsV2")
                 yield from fake.get_paginator(real).paginate(**kwargs)
 
         return _Page()
@@ -141,8 +141,7 @@ def _skipping_dest(*fragments):
     """`_dest()` with a store that silently skips keys naming a fragment."""
     client = _util.FakeS3(_BUCKET)
     said = []
-    return (_SkippingStore(client, _BUCKET, said.append, skip=fragments),
-            client, said)
+    return (_SkippingStore(client, _BUCKET, said.append, skip=fragments), client, said)
 
 
 _KEPT = "kept, not verified in the bucket"
@@ -209,8 +208,7 @@ def _run_main(mod, tmp, argv, client, zai_client=None, local_client=None,
     try:
         sys.argv = argv
         if zai_client is not None:
-            router = RoutingS3(client, zai_client, local_client,
-                               openrouter_client, refused=refused)
+            router = RoutingS3(client, zai_client, local_client, openrouter_client, refused=refused)
             _STORE.client = lambda: router
         else:
             _STORE.client = lambda: client
@@ -230,8 +228,7 @@ def test_claude_archives_a_transcript_and_its_data_dir(tmp):
     """And keeps both: the transcript is fresh."""
     projects = Path(tmp) / "projects"
     uuid = "1111-2222"
-    jsonl = _write(projects / "-root-proj" / f"{uuid}.jsonl",
-                   _session_body(_claude_entries()))
+    jsonl = _write(projects / "-root-proj" / f"{uuid}.jsonl", _session_body(_claude_entries()))
     _write(projects / "-root-proj" / uuid / "tasks.json", "{}")
     dest, zai, client, zai_client, _ = _dests()
     assert _claude_walk(tmp, dest, zai, _cutoff(1)) == (2, 0, 0, 0)
@@ -246,8 +243,7 @@ def test_claude_archives_a_transcript_and_its_data_dir(tmp):
 def test_claude_deletes_a_stale_transcript_and_its_data_dir(tmp):
     projects = Path(tmp) / "projects"
     uuid = "aaaa-bbbb"
-    jsonl = _write(projects / "p" / f"{uuid}.jsonl",
-                   _session_body(_claude_entries()), days_old=10)
+    jsonl = _write(projects / "p" / f"{uuid}.jsonl", _session_body(_claude_entries()), days_old=10)
     data = _write(projects / "p" / uuid / "blob.json", "{}")
     dest, zai, client, _, said = _dests()
     assert _claude_walk(tmp, dest, zai, _cutoff()) == (2, 1, 0, 0)
@@ -261,8 +257,7 @@ def test_claude_dry_run_uploads_nothing_and_deletes_nothing(tmp):
     """A stale transcript with its data dir, and a stale orphan dir."""
     projects = Path(tmp) / "projects"
     uuid = "iiii-jjjj"
-    jsonl = _write(projects / "p" / f"{uuid}.jsonl",
-                   _session_body(_claude_entries()), days_old=10)
+    jsonl = _write(projects / "p" / f"{uuid}.jsonl", _session_body(_claude_entries()), days_old=10)
     data = _write(projects / "p" / uuid / "blob.json", "{}")
     orphan = projects / "p" / "mmmm-nnnn"
     _write(orphan / "wire.jsonl", _session_body(_claude_entries()))
@@ -271,8 +266,7 @@ def test_claude_dry_run_uploads_nothing_and_deletes_nothing(tmp):
     assert _claude_walk(tmp, dest, zai, _cutoff()) == (3, 2, 0, 0)
     assert client.puts == [] and zai_client.puts == []
     assert jsonl.exists() and data.exists() and orphan.exists()
-    for line in (f"  DRY rm {jsonl}", f"  DRY rmtree {data.parent}",
-                 f"  DRY rmtree {orphan}"):
+    for line in (f"  DRY rm {jsonl}", f"  DRY rmtree {data.parent}", f"  DRY rmtree {orphan}"):
         assert line in said, (line, said)
 
 
@@ -283,8 +277,7 @@ def test_claude_archives_an_orphan_uuid_dir(tmp):
     orphan = projects / "p" / "cccc-dddd"
     _write(orphan / "wire.jsonl", _session_body(_claude_entries()))
     _write(orphan / "out.txt", "left behind")
-    _write(projects / "p" / "zz04-orphan" / "wire.jsonl",
-           _session_body(_glm_entries()))
+    _write(projects / "p" / "zz04-orphan" / "wire.jsonl", _session_body(_glm_entries()))
     dest, zai, client, zai_client, _ = _dests()
     assert _claude_walk(tmp, dest, zai, _cutoff(1)) == (3, 0, 0, 0)
     assert sorted(client.objects) == ["p/cccc-dddd/data/out.txt.xz",
@@ -320,8 +313,7 @@ def test_claude_does_not_delete_a_transcript_whose_upload_failed(tmp):
     """A failed upload must never take the only copy with it, and its data
     dir is not uploaded either."""
     projects = Path(tmp) / "projects"
-    jsonl = _write(projects / "p" / "doomed.jsonl",
-                   _session_body(_claude_entries()), days_old=10)
+    jsonl = _write(projects / "p" / "doomed.jsonl", _session_body(_claude_entries()), days_old=10)
     _write(projects / "p" / "doomed" / "blob.json", "{}")
     dest, zai, client, _, said = _dests()
     client.fail_puts.add("p/doomed/doomed.jsonl.xz")
@@ -333,8 +325,7 @@ def test_claude_does_not_delete_a_transcript_whose_upload_failed(tmp):
 def test_claude_does_not_delete_when_the_data_dir_upload_failed(tmp):
     projects = Path(tmp) / "projects"
     uuid = "gggg-hhhh"
-    jsonl = _write(projects / "p" / f"{uuid}.jsonl",
-                   _session_body(_claude_entries()), days_old=10)
+    jsonl = _write(projects / "p" / f"{uuid}.jsonl", _session_body(_claude_entries()), days_old=10)
     _write(projects / "p" / uuid / "blob.json", "{}")
     dest, zai, client, _, said = _dests()
     client.fail_puts.add(f"p/{uuid}/data/blob.json.xz")
@@ -348,8 +339,7 @@ def _same_size_stale_blob(tmp):
     length as the copy already in the bucket."""
     projects = Path(tmp) / "projects"
     uuid = "oooo-pppp"
-    jsonl = _write(projects / "p" / f"{uuid}.jsonl",
-                   _session_body(_claude_entries()), days_old=10)
+    jsonl = _write(projects / "p" / f"{uuid}.jsonl", _session_body(_claude_entries()), days_old=10)
     blob = _write(projects / "p" / uuid / "blob.bin", b"NEW!")
     dest, zai, client, _, said = _dests()
     client.objects = {f"p/{uuid}/data/blob.bin": b"OLD!"}
@@ -463,8 +453,7 @@ def _claude_main(tmp, args, client, **attrs):
     attrs.setdefault("PROJECTS_DIR", Path(tmp) / "projects")
     for name in ("DEBUG_DIR", "FILE_HISTORY_DIR", "TELEMETRY_DIR"):
         attrs.setdefault(name, Path(tmp) / "absent")
-    return _run_main(_CLAUDE, tmp, ["archive-claude-sessions", *args], client,
-                     **attrs)
+    return _run_main(_CLAUDE, tmp, ["archive-claude-sessions", *args], client, **attrs)
 
 
 def test_claude_main_archives_uploads_and_saves_only_the_manifests_it_changed(tmp):
@@ -567,8 +556,7 @@ def test_claude_keeps_a_multi_family_session_when_one_upload_failed(tmp):
     """One bucket's upload failing keeps the only local copy in place."""
     projects = Path(tmp) / "projects"
     uuid = "mm03-multi"
-    jsonl = _write(projects / "p" / f"{uuid}.jsonl",
-                   _session_for("claude-opus-5", "glm-5.3-flash"), days_old=10)
+    jsonl = _write(projects / "p" / f"{uuid}.jsonl", _session_for("claude-opus-5", "glm-5.3-flash"), days_old=10)
     dest, zai, client, zai_client, said = _dests()
     zai_client.fail_puts.add(f"p/{uuid}/{uuid}.jsonl.xz")
     assert _claude_walk(tmp, dest, zai, _cutoff()) == (1, 0, 1, 0)
@@ -583,8 +571,7 @@ def test_claude_archives_a_known_session_and_logs_its_unknown_ids(tmp):
     names what else was in it."""
     projects = Path(tmp) / "projects"
     uuid = "mm04-known-unknown"
-    _write(projects / "p" / f"{uuid}.jsonl",
-           _session_for("claude-opus-5", "mystery-model-7b"))
+    _write(projects / "p" / f"{uuid}.jsonl", _session_for("claude-opus-5", "mystery-model-7b"))
     dest, zai, client, zai_client, said = _dests()
     assert _claude_walk(tmp, dest, zai, _cutoff(1)) == (1, 0, 0, 0)
     assert f"p/{uuid}/{uuid}.jsonl.xz" in client.objects
@@ -1027,15 +1014,28 @@ def test_codex_keeps_a_stale_rollout_a_fork_on_disk_reads_as_its_history_base(tm
     assert line(archived, parents[2]) in moved_said, moved_said
 
 
+def _untyped(denied):
+    """`os.scandir` whose entry for `denied` cannot tell whether it is a directory."""
+    real = os.scandir
+
+    def scandir(path="."):
+        with real(path) as entries:
+            return contextlib.nullcontext([SimpleNamespace(name=e.name, path=e.path, is_dir=lambda: _CODEX._raise(PermissionError(13, "denied", str(denied))))
+                                           if Path(e.path) == denied else e for e in entries])
+    return mock.patch.object(os, "scandir", scandir)
+
+
 def _denying(owner, name, denied):
     """`owner.name` raising PermissionError on `denied` alone: a mode-000 path does not stop root or Windows."""
+    if name == "is_dir":
+        return _untyped(denied)
     return mock.patch.object(owner, name, wraps=getattr(owner, name), side_effect=lambda path=".", *_, **__: (
         _CODEX._raise(PermissionError(13, "denied", str(path))) if Path(str(path)) == denied else mock.DEFAULT))
 
 
 def test_codex_keeps_every_stale_rollout_while_a_fork_cannot_be_read_or_listed(tmp):
     """The fork may name the stale parent: it stays, logged; only an unread head fails the run."""
-    for n, (folder, call, failed) in enumerate((("sessions/2026/08/21", "open", 1), ("sessions/2026/08/21", "scandir", 0), ("archived_sessions", "scandir", 0))):
+    for n, (folder, call, failed) in enumerate((("sessions/2026/08/21", "open", 1), ("sessions/2026/08/21", "scandir", 0), ("archived_sessions", "scandir", 0), ("sessions/2026/08/21", "is_dir", 0))):
         sessions, (dest, _, said) = Path(tmp) / str(n) / "sessions", _dest()
         parent = _rollout(sessions, "20", "1-1-1-1-1", {"session_id": "1-1-1-1-1", "cwd": "/p"}, 10)
         fork = _write(sessions.parent / folder / "rollout-2026-08-21T10-00-00-2-2-2-2-2.jsonl", json.dumps({"type": "session_meta", "payload": _FORK}) + "\n")
@@ -1283,9 +1283,9 @@ def test_codex_prune_refuses_when_a_rollout_root_cannot_be_listed(tmp):
 
 def test_codex_prune_refuses_when_a_walked_dir_cannot_be_listed(tmp):
     """A sessions subdir hides rollouts; the writer-locks dir hides live writers."""
-    for name, sub, call in (("SESSIONS_DIR", "2026", "scandir"), ("WRITER_LOCKS_DIR", "", "listdir")):
-        dirs = _home_with_db(Path(tmp) / name, [_thread_id(1)])
-        (dirs[name] / sub).mkdir(parents=True, exist_ok=True)
+    for name, sub, call in (("SESSIONS_DIR", "2026", "scandir"), ("WRITER_LOCKS_DIR", "", "listdir"), ("SESSIONS_DIR", "2026", "is_dir")):
+        dirs = _home_with_db(Path(tmp) / f"{name}-{call}", [_thread_id(1)])
+        _write(dirs[name] / sub / f"rollout-{_thread_id(1)}.jsonl", "{}\n")
         with _denying(os, call, dirs[name] / sub):
             said = _prune(dirs)
         assert _threads_in(dirs["THREAD_HISTORY_DB"], "thread_items") == [_thread_id(1)], name

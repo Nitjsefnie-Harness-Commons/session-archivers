@@ -135,36 +135,36 @@ way, or the same name in two date directories, are stored once, from the
 newest by modification time (the `sessions/` one on a tie), and none of them
 is deleted while another is on disk; a stale `sessions/` one is logged as kept
 on every run. A rollout that cannot be opened or read, including a `.zst` that
-will not inflate or that a Python built without `compression.zstd` cannot read,
-is kept, logged and counted as a failure. A
-thread is retired whole: a revert reads the rollout it was made from, so a
-rollout past the retention gate is deleted only together with every other
-rollout of its thread (a subagent is a thread of its own) on disk, and while
-any of them is kept for any reason (still recent, not yet verified in the
-bucket, or one of the reasons above), all of them are; a stale one kept that
-way is logged as kept because another rollout of its thread is on disk. A
-fork reads, as the prefix of its history, the rollout its `session_meta`
-`history_base` names by rollout id (the `<rollout-id>` in a revert's file
-name, the thread id in any other's), so a rollout that stays on disk, in
-`archived_sessions/` or kept for any reason, keeps that one too, with its
-thread and the rollout it names in turn, logged as kept because a rollout on
-disk reads it as its history base. Not the reverse: a stale fork is deleted
-while the rollout it names stays. A run that cannot open or read a rollout, or
-whose Python cannot read a `.jsonl.zst` (one built without `compression.zstd`),
-cannot tell which rollout it names, and one that cannot list `sessions/`, a
-directory below it or an existing `archived_sessions/` cannot tell which
-rollouts are there. Such a run keeps every rollout it would delete and logs why;
-it still uploads what it can list and read, and a directory it cannot list is
-not counted as a failure. A `.zst` that will not inflate names none, as Codex
-cannot read it either. After
-the rollout pass it also prunes `~/.codex/thread_history_1.sqlite`, Codex's
-rebuildable projection of the rollouts. Codex cannot read a thread's rows
-there once the rollout is gone, and nothing else deletes them. The prune keeps
-every thread that has a rollout under `sessions/` or `archived_sessions/`, plus
-every thread whose writer lock is held (lock probing is POSIX-only; on Windows
-the rollout alone decides). It refuses to run when `sessions/` is missing or
-cannot be listed, and skips the run when a Codex writer holds the database for
-more than 30 seconds. Neither case changes the exit code.
+will not inflate or that a Python built without `compression.zstd` cannot
+read, is kept, logged and counted as a failure. A thread is retired whole: a
+revert reads the rollout it was made from, so a rollout past the retention
+gate is deleted only together with every other rollout of its thread (a
+subagent is a thread of its own) on disk, and while any of them is kept for
+any reason (still recent, not yet verified in the bucket, or one of the
+reasons above), all of them are; a stale one kept that way is logged as kept
+because another rollout of its thread is on disk. A fork reads, as the prefix
+of its history, the rollout its `session_meta` `history_base` names by rollout
+id (the `<rollout-id>` in a revert's file name, the thread id in any other's),
+so a rollout that stays on disk, in `archived_sessions/` or kept for any
+reason, keeps that one too, with its thread and the rollout it names in turn,
+logged as kept because a rollout on disk reads it as its history base. Not the
+reverse: a stale fork is deleted while the rollout it names stays. A run that
+cannot open or read a rollout, or whose Python cannot read a `.jsonl.zst` (one
+built without `compression.zstd`), cannot tell which rollout it names (a
+`.zst` that will not inflate is no such case: it names none, as Codex cannot
+read it either), and one that cannot list `sessions/`, a directory below it or
+an existing `archived_sessions/` cannot tell which rollouts are there. Such a
+run keeps every rollout it would delete and logs why; it still uploads what it
+can list and read, and a directory it cannot list is not counted as a failure.
+After the rollout pass it also prunes `~/.codex/thread_history_1.sqlite`,
+Codex's rebuildable projection of the rollouts. Codex cannot read a thread's
+rows there once the rollout is gone, and nothing else deletes them. The prune
+keeps every thread that has a rollout under `sessions/` or
+`archived_sessions/`, plus every thread whose writer lock is held (lock
+probing is POSIX-only; on Windows the rollout alone decides). It refuses to
+run when `sessions/` is missing or cannot be listed, and skips the run when a
+Codex writer holds the database for more than 30 seconds. Neither case changes
+the exit code.
 
 Each bucket holds one manifest per machine that has uploaded a file there,
 `manifests/<id>.json`, which records the files it stored. Project markers and

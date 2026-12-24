@@ -5,14 +5,13 @@ single-instance lock and the retention gate are shared, in store.py,
 uploads.py and runtime.py.
 
 Designed to run hourly via cron. Behaviour per run:
-1. Acquire single-instance lock. If a previous run still holds it, exit
-   silently.
+1. Acquire single-instance lock; exit silently if a previous run holds it.
 2. For every rollout under ~/.codex/sessions/YYYY/MM/DD/ or
    ~/.codex/archived_sessions/, .jsonl or the .jsonl.zst Codex compresses
    an old one to, read its session_meta head and derive its key. A .zst
-   beside its own .jsonl is left out. Upload the JSONL of each key's newest
-   remaining rollout, the sessions/ one on an mtime tie (skipped while its
-   manifest signature matches).
+   beside its own .jsonl, which Codex reads, is left out. Upload the JSONL of
+   each key's newest remaining rollout, the sessions/ one on an mtime tie
+   (skipped while its manifest signature matches).
 3. Delete a sessions/ rollout once the bucket verifiably holds it AND it
    is older than DAYS, unless a live Codex writer still holds its
    thread-writer lock or another rollout of its key is on disk. Never one
@@ -20,20 +19,21 @@ Designed to run hourly via cron. Behaviour per run:
    back, and fails once it is gone. One rollout kept for any reason keeps
    all it reads, in turn: its thread whole, as a revert reads its source,
    and the one its session_meta history_base names, as a fork reads it.
-   None goes while one, or its dir, is unreadable.
+   Nothing is deleted while a rollout cannot be read (a .zst that will not
+   inflate names none) or a directory listed.
 4. Publish one sessions/<hash>/project.json marker per project so the
    dashboard can show a path instead of a hash.
 5. Log a one-liner summary to ~/.codex/archive-codex-sessions.log.
 6. Prune ~/.codex/thread_history_1.sqlite: drop the rows of every thread
    whose rollout is no longer on disk (see prune_thread_history).
 
-WHY THE KEY LAYOUT IS THE KIMI ONE, NOT A CODEX-SHAPED ONE
-----------------------------------------------------------
+WHY THE KEY LAYOUT IS KIMI'S, NOT CODEX'S
+-----------------------------------------
 On disk Codex is date-bucketed (YYYY/MM/DD/rollout-<ts>-<uuid>.jsonl) and
 carries no project in the path. That layout cannot be uploaded as-is: the
 external dashboard's ingest reads project_id and session_id OUT OF THE KEY,
-before it fetches anything. So the archiver does the translation, as the Kimi
-one does for kimi-code:
+before fetching. So the archiver translates, as the Kimi one does for
+kimi-code:
 
   sessions/<md5(cwd)[:12]>/<thread_id>/wire.jsonl[.xz]
   sessions/<md5(cwd)[:12]>/<thread_id>/rollouts/<rollout_id>/wire.jsonl[.xz]
@@ -56,8 +56,8 @@ Flags:
   --days N    retention threshold for the delete gate (default 3)
   --dry-run   preview: upload and delete nothing; still writes lock and log
 
-Exit code: 1 if a rollout was unreadable, an upload (not the manifest) failed
-or the run raised, else 0.
+Exit code: 1 if a rollout was unreadable, a non-manifest upload failed or the
+run raised, else 0.
 '''
 
 # Cross-platform: must work on Linux AND Windows. No POSIX-only calls without
@@ -150,9 +150,9 @@ def _open_rollout(path):
 def read_session_meta(path):
     '''First session_meta payload in a rollout, or None.
 
-    Only the head of the file is read, a .zst one inflated as it streams:
-    session_meta is the opening record, and a rollout can be 20MB. Only a gone
-    file reads as None.
+    Reads only the head, inflating a .zst as it streams: session_meta opens
+    the file, and a rollout can be 20MB. A gone file reads as None, an
+    unreadable one raises.
     '''
     zst = Path(path).name.endswith('.zst')
     try:
@@ -200,9 +200,9 @@ def rollout_key(path, meta):
 
 
 def find_rollouts(onerror=None):
-    '''Every rollout on this machine, .jsonl or .jsonl.zst: sessions/ then
-    the flat archived_sessions/, each oldest first. A .zst beside its .jsonl
-    is left out: Codex reads the .jsonl.'''
+    '''Every rollout, no .zst beside its .jsonl: sessions/ then the flat
+    archived_sessions/, each oldest first. An unlistable directory is skipped,
+    or passed to `onerror`.'''
     found = lineage.list_rollouts(SESSIONS_DIR, onerror)
     if os.path.lexists(ARCHIVED_SESSIONS_DIR):
         found += lineage.list_rollouts(ARCHIVED_SESSIONS_DIR, onerror, flat=True)

@@ -6,10 +6,10 @@ from pathlib import Path
 
 
 def list_rollouts(root, onerror, flat=False):
-    '''Sorted; no .zst beside its .jsonl.'''
+    '''`onerror` gets listing errors; `flat` skips subdirs.'''
     found = []
     for top, dirs, files in os.walk(root, onerror=onerror):
-        if flat:
+        if flat:  # a nested file would be deleted as a sessions/ one
             dirs.clear()
         found += [Path(top, name) for name in files]
     return sorted(p for tail in ('', '.zst') for p in found
@@ -29,7 +29,7 @@ def retire(dest, ready, listing, facts):
     for path in dict.fromkeys([*paths, *ready]):
         try:
             found[path] = facts(path)
-        except (ImportError, OSError) as e:  # Codex may read it; this run cannot
+        except (ImportError, OSError) as e:  # Codex may read it; we cannot
             dest.log(f'  kept every stale rollout this run, as {path} may name one as its history base: {e}')
             return 0
     threads, rollouts, kept, deleted = {}, {}, {}, 0

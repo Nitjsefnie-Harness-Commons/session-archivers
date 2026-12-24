@@ -888,8 +888,7 @@ def test_codex_reads_the_delete_gate_after_every_upload_and_counts_a_failed_mark
     """A stale stored rollout that changes while a later one uploads stays: the bucket never got its new
     bytes. The walk finds a .zst in date order before a .jsonl, with no archived_sessions/ at all."""
     sessions, (dest, client, said) = Path(tmp) / "sessions", _dest()
-    a, b = (_rollout(sessions, day, u, {"session_id": u, "cwd": "/p"}, 10, zst)
-            for day, u, zst in (("20", "1-1-1-1-1", 1), ("21", "2-2-2-2-2", 0)))
+    a, b = (_rollout(sessions, day, u, {"session_id": u, "cwd": "/p"}, 10, zst) for day, u, zst in (("20", "1-1-1-1-1", 1), ("21", "2-2-2-2-2", 0)))
     client.fail_puts.add(f"sessions/{_CODEX.project_hash('/p')}/project.json")
     with mock.patch.object(client, "put_object", wraps=client.put_object, side_effect=lambda **put: (  # a gains a frame while b uploads, and still reads as stale
             "2-2-2-2-2" in put["Key"] and _write(a, a.read_bytes() + zstd.compress(b"{}\n"), days_old=10) and None) or mock.DEFAULT):
@@ -901,13 +900,15 @@ def test_codex_finds_what_archived_sessions_holds_without_a_sessions_dir(tmp):
     archived, _ = (_write(Path(tmp) / "archived" / sub / "rollout-x.jsonl.zst", "{}\n") for sub in ("", "nested"))
     with sandbox(_CODEX, SESSIONS_DIR=Path(tmp) / "absent", ARCHIVED_SESSIONS_DIR=archived.parent):
         assert _CODEX.find_rollouts() == [archived]
+        twin = _write(archived.with_suffix(""), "{}\n")  # as a dangling link: listed, yet it does not exist
+        with mock.patch.object(Path, "exists", lambda path: path != twin and os.path.lexists(path)):
+            assert _CODEX.find_rollouts() == [twin, archived]
 
 
 def test_codex_lists_nothing_behind_a_linked_directory_and_reports_no_unreadable_link(tmp):
     linked = _write(Path(tmp) / "sessions" / "linked" / "rollout-y.jsonl", "{}\n").parent
     real = os.path.islink  # patched: a real link needs a privilege on Windows
-    with sandbox(_CODEX, SESSIONS_DIR=linked.parent, ARCHIVED_SESSIONS_DIR=Path(tmp) / "absent"), \
-            mock.patch.object(os.path, "islink", lambda path: Path(path) == linked or real(path)):
+    with sandbox(_CODEX, SESSIONS_DIR=linked.parent, ARCHIVED_SESSIONS_DIR=Path(tmp) / "absent"), mock.patch.object(os.path, "islink", lambda path: Path(path) == linked or real(path)):
         assert _CODEX.find_rollouts(_CODEX._raise) == []
         with _untyped(linked):  # its target cannot be read: it hides nothing
             assert _CODEX.find_rollouts(_CODEX._raise) == []
@@ -1043,7 +1044,7 @@ def test_codex_reads_an_untyped_rollout_and_stores_no_older_copy_over_an_unreada
     wire = f"sessions/{_CODEX.project_hash('/p')}/1-1-1-1-1/wire.jsonl.xz"
     for n, (other, bad, call, stored, failed, held) in enumerate((
             (None, "new", None, "new", 0, 0), (None, "new", "open", None, 1, 0), ("old", "new", None, "new", 0, 0), ("old", "new", "open", "old", 1, 1),
-            ("old", "new", "stat", "old", 1, 1), ("old", "old", "open", "new", 1, 0), ("zst", "new", "open", None, 1, 0), ("zst", "new", "stat", None, 1, 0))):
+            ("old", "new", "stat", "old", 1, 1), ("old", "old", "open", "new", 1, 0), ("zst", "new", "open", None, 1, 0), ("zst", "new", "stat", None, 1, 1))):
         sessions, (dest, client, said) = Path(tmp) / str(n) / "sessions", _dest()
         new = sessions / "2026" / "08" / "21" / name
         alt = sessions.parent / "archived_sessions" / name if other == "old" else new.with_name(name + ".zst")
@@ -1053,7 +1054,8 @@ def test_codex_reads_an_untyped_rollout_and_stores_no_older_copy_over_an_unreada
             _codex_walk(sessions, dest, _cutoff())  # the bucket holds the older copy
         _write(new, head + "new\n", days_old=1)
         denied = new if bad == "new" else alt
-        with _untyped(new), _denying(builtins if call == "open" else os, call, denied) if call else contextlib.nullcontext():
+        with _untyped(new), _denying(builtins if call == "open" else os, call, denied) if call else contextlib.nullcontext(), \
+                mock.patch.object(Path, "exists", lambda path: (call, path) != ("stat", denied) and os.path.lexists(path)):  # Windows asks no os.stat
             got = _codex_walk(sessions, dest, _cutoff())[2]
         body = lzma.decompress(client.objects[wire]) if wire in client.objects else None
         assert (body, got, sum("held back" in s for s in said), sum(s.startswith(f"unreadable: {denied} ") for s in said)) == (
@@ -1338,8 +1340,7 @@ def test_codex_writer_lock_probe_reads_absent_unopenable_and_windows(tmp):
         if sys.platform == "win32":
             _util.skip("the flock arms below are POSIX-only")
         (locks / f"{_thread_id(2)}.lock").mkdir(parents=True)
-        # Cannot be opened: keeping the thread is the safe error.
-        assert _CODEX.writer_lock_held(_thread_id(2))
+        assert _CODEX.writer_lock_held(_thread_id(2))  # cannot be opened: keeping the thread is the safe error
         (locks / f"{_thread_id(3)}.lock").write_bytes(b"")
         assert not _CODEX.writer_lock_held(_thread_id(3))  # present, free
         with _held_writer_lock(locks, _thread_id(4)):

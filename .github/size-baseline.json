@@ -1,10 +1,10 @@
 {
   "trees": {
-    "tests/": 3430
+    "tests/": 3429
   },
   "schema_version": 1,
   "baseline": {
-    "tests/test_archive_walks.py": 1854,
+    "tests/test_archive_walks.py": 1853,
     "tests/test_store.py": 524
   }
 }

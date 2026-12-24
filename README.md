@@ -136,12 +136,13 @@ newest readable one by modification time (the `sessions/` one on a tie), and
 none of them is deleted while another is on disk; a stale `sessions/` one is
 logged as kept on every run. A rollout that cannot be opened or read,
 including a `.zst` that will not inflate or that a Python built without
-`compression.zstd` cannot read, is kept, logged and counted as a failure. An
-older copy of it waits while it may be the newer one (by modification time, or
-because its time cannot be read), and the hold-back is logged. An entry whose
-type cannot be read, whatever its name, is read like a rollout, and fails the
-same way if it cannot be, as a directory does. A thread is retired whole: a
-revert reads the rollout it was made from, so a rollout past the retention
+`compression.zstd` cannot read, is kept, logged and counted as a failure.
+While a rollout that cannot be read may be the newest copy (by modification
+time, or because its time cannot be read), no other copy is uploaded in its
+place, and that is logged. An entry whose type cannot be read is treated as a
+rollout whatever its name, so one that turns out to be a directory is also
+logged and counted as a failure. A thread is retired whole: a revert reads the
+rollout it was made from, so a rollout past the retention
 gate is deleted only together with every other rollout of its thread (a
 subagent is a thread of its own) on disk, and while any of them is kept for
 any reason (still recent, not yet verified in the bucket, or one of the

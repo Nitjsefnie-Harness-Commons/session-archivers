@@ -40,7 +40,7 @@ def list_rollouts(root, onerror, flat=False):
     found = dict(walk_files(root, onerror, flat))
     return sorted(Path(path) for path, typed in found.items()
                   if (not typed or any(fnmatch.fnmatch(os.path.basename(path), 'rollout-*.jsonl' + tail) for tail in ('', '.zst')))
-                  and not (path.endswith('.jsonl.zst') and path.removesuffix('.zst') in found))
+                  and not (path.endswith('.jsonl.zst') and Path(path).with_suffix('').exists()))
 
 
 def retire(dest, ready, listing, facts):

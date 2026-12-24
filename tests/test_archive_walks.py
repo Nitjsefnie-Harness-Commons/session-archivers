@@ -924,7 +924,7 @@ def test_codex_reads_the_delete_gate_after_every_upload_and_counts_a_failed_mark
 
 
 def test_codex_finds_what_archived_sessions_holds_without_a_sessions_dir(tmp):
-    archived = _write(Path(tmp) / "archived" / "rollout-x.jsonl.zst", "{}\n")
+    archived, _ = (_write(Path(tmp) / "archived" / sub / "rollout-x.jsonl.zst", "{}\n") for sub in ("", "nested"))
     with sandbox(_CODEX, SESSIONS_DIR=Path(tmp) / "absent", ARCHIVED_SESSIONS_DIR=archived.parent):
         assert _CODEX.find_rollouts() == [archived]
 

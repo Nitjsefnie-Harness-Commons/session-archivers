@@ -75,7 +75,8 @@
     "macos-latest-py3.14": {
       "tests/test_archive_walks.py": [
         2.71,
-        4.68
+        4.68,
+        1.4
       ],
       "tests/test_archiver_behaviour.py": [
         0.12

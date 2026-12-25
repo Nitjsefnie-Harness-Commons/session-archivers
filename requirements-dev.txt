@@ -17,9 +17,9 @@
 # pin below. It reads the top-level pins from this file, so a bumped pin
 # stays bumped:
 #   grep -E '^(pycodestyle|pylint|pyright)==' requirements-dev.txt | cut -d' ' -f1 | uv pip compile --generate-hashes --universal --python-version 3.14 --no-header -
-astroid==4.4.1 \
-    --hash=sha256:0f15267ff8cc4b99161b46e610303f600d2b0525dc1ff06e9d0f1d725b38f4e8 \
-    --hash=sha256:952df3bf8027f232a88cbb723d76add49f3f1a6a6876052489154b835095c82b
+astroid==4.4.2 \
+    --hash=sha256:9766f4ee4294b678dc73455546fc9a6ee403d711629a7a324dd77d61fef12dbe \
+    --hash=sha256:ff895afa519262752645258412e93385c752a0d64409ebdb597ccd57a271fc25
     # via pylint
 colorama==0.4.6 ; sys_platform == 'win32' \
     --hash=sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44 \

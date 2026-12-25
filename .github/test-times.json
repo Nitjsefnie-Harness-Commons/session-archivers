@@ -69,14 +69,16 @@
       ],
       "tests/test_store.py": [
         3.1,
-        4.61
+        4.61,
+        5.03
       ]
     },
     "macos-latest-py3.14": {
       "tests/test_archive_walks.py": [
         2.71,
         4.68,
-        1.4
+        1.4,
+        1.54
       ],
       "tests/test_archiver_behaviour.py": [
         0.12
@@ -94,7 +96,8 @@
     "macos-latest-py3.15": {
       "tests/test_archive_walks.py": [
         1.96,
-        4.34
+        4.34,
+        2.09
       ],
       "tests/test_archiver_behaviour.py": [
         0.07

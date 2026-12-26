@@ -21,6 +21,7 @@
 
 # ─── root ───
 !/.gitignore
+!/.gitleaks.toml
 !/.pylintrc
 !/CODE_OF_CONDUCT.md
 !/CONTRIBUTING.md

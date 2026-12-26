@@ -139,7 +139,8 @@ python3 .github/scripts/aggregate_gate.py --self-test
   .github/workflows/*.yml` with that build.
 - The `secrets` workflow runs `Nitjsefnie-Actions/secret-scan`:
   gitleaks 8.30.1 over the whole git history and the checked-out working tree,
-  with no file exempt by its path alone. It reads `.gitleaks.toml` and
+  with no file exempt by its path alone (`.gitleaks.toml` extends the default
+  rules and allows nothing). It reads `.gitleaks.toml` and
   `.gitleaksignore` from the commit the change is judged against: the pull
   request's base, the previous tip of `main` on a push, otherwise the default
   branch's tip. An allowlist or ignore entry therefore takes
@@ -250,13 +251,18 @@ differences are kept, each for the reason named here.
   `Nitjsefnie-Actions/comment-ratchet`'s `audit.yml` uses).
   `audit.yml` is `Nitjsefnie-Actions/dependency-audit`'s Usage workflow
   instead: it also runs on every push, and its standalone group on a push is
-  `audit-<sha>`.
-- **`secrets.yml`.** The scan config comes from the trusted commit, so this
-  repository ships no `.gitleaks.toml` that a change could use to exempt its
-  own finding; the default rules apply when the trusted commit has none. The
-  cron (`'41 5 * * *'`) is one of the several the repositories use and no
-  value is shared by all of them. The job is `Nitjsefnie-Actions/secret-scan`'s
-  Usage block.
+  `audit-<sha>`. It also audits the project (`project: 'true'`), since
+  `pyproject.toml` alone declares `boto3`.
+- **Job names `pycodestyle`, `pylint` and `pyright`.** A failure names its
+  tool, and `tag` waits for `lint / pycodestyle`, `lint / pylint` and
+  `types / pyright` by name.
+- **`actionlint.yml` without PyYAML.** No step reads YAML from Python, so there
+  is no `requirements-actionlint.txt`. The merge-conflict marker check is in
+  `ci gate`'s `aggregate` job.
+- **`tag.yml`.** It runs on every push to `main` that is not docs-only, not
+  only on a version-file change, so that a later push carries a refused
+  release's tag; its jobs are `tag` and `bump`, with no release-readiness job,
+  because it waits for the gates' own results.
 
 ## A new file is invisible until you name it
 
@@ -294,7 +300,7 @@ change was needed.
 | `refactor` | no observable change in behaviour |
 | `docs` | documentation only |
 | `test` | the suites and their stub only |
-| `build` | how the wheel is built (`pyproject.toml`) |
+| `build` | how the wheel is built (`pyproject.toml`), and Dependabot's `requirements*.txt` bumps |
 | `ci` | workflows, Dependabot, repository automation and the CI tool manifests (`requirements*.txt`) |
 | `style` | formatting that changes no behaviour |
 | `chore` | housekeeping that fits nothing above |
@@ -306,11 +312,11 @@ audit as it now runs`, `fix(codex): keep a rollout whose writer lock is held`.
 A scope naming a workflow (its top-level `name:`, such as `tests` or `ci gate`)
 is valid only with type `ci`, compared case-insensitively; `ci gate` refuses a
 pull request carrying a commit that pairs one with any other type.
-A manifest bump written by hand uses `ci(deps)`, as this repository's own
-manifest commits do; Dependabot's pull requests carry the prefix
-`.github/dependabot.yml` configures (`ci` with `include: scope` for both the pip
-manifests and the workflow actions, so a bump is titled `ci(deps): Bump …` or
-`ci(deps-dev): Bump …`).
+A manifest bump written by hand uses `ci(deps)`; Dependabot's pull requests
+carry the prefix `.github/dependabot.yml` configures, with `include: scope`:
+`build` for the pip manifests (`build(deps): Bump …` or
+`build(deps-dev): Bump …`) and `ci` for the workflow actions
+(`ci(deps): Bump …`).
 
 `__version__` in `session_archivers/__init__.py` is the release. Between
 releases `main` carries a development version, `X.Y.Z.devN`, which the `tag`

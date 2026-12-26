@@ -3,7 +3,8 @@
   "cells": {
     "ubuntu-latest-py3.14": {
       "tests/test_archive_walks.py": [
-        1.05
+        1.05,
+        2.86
       ],
       "tests/test_archiver_behaviour.py": [
         0.04
@@ -38,10 +39,12 @@
     "windows-latest-py3.14": {
       "tests/test_archive_walks.py": [
         10.49,
-        13.9
+        13.9,
+        19.68
       ],
       "tests/test_archiver_behaviour.py": [
-        0.42
+        0.42,
+        1.95
       ],
       "tests/test_package_contract.py": [
         0.07

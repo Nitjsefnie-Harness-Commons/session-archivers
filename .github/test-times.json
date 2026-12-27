@@ -59,7 +59,8 @@
     "windows-latest-py3.15": {
       "tests/test_archive_walks.py": [
         10.47,
-        17.03
+        17.03,
+        19.69
       ],
       "tests/test_archiver_behaviour.py": [
         0.5

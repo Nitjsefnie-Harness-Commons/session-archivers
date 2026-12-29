@@ -256,6 +256,10 @@ differences are kept, each for the reason named here.
 - **Job names `pycodestyle`, `pylint` and `pyright`.** A failure names its
   tool, and `tag` waits for `lint / pycodestyle`, `lint / pylint` and
   `types / pyright` by name.
+- **pyright run directly, not through `Nitjsefnie-Actions/type-ratchet`.** Any
+  pyright error fails the job, so there is no error count to lower.
+- **Freshness in `ci gate`'s `aggregate` job, not `lint.yml`.** `aggregate`
+  reports on every change, while a docs-only change skips the `lint` leg.
 - **`actionlint.yml` without PyYAML.** No step reads YAML from Python, so there
   is no `requirements-actionlint.txt`. The merge-conflict marker check is in
   `ci gate`'s `aggregate` job.

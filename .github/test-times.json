@@ -61,7 +61,8 @@
       "tests/test_archive_walks.py": [
         10.47,
         17.03,
-        19.69
+        19.69,
+        12.35
       ],
       "tests/test_archiver_behaviour.py": [
         0.5

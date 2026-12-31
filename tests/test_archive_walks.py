@@ -22,6 +22,7 @@ import hashlib
 import json
 import lzma
 import os
+import shutil
 import socket
 import sqlite3
 import sys
@@ -486,6 +487,27 @@ def test_claude_main_fails_the_run_on_a_failed_upload_not_a_manifest_save(tmp):
         run = _claude_main(home, [], client)
         assert run[0] == code and said in run[1], (refused, run)
         assert ("p/s/s.jsonl.xz" in client.objects) == (code == 0), refused
+
+
+def _removing(client, directory_of):
+    """Make `client`'s first PUT delete the directory `directory_of(key)`."""
+    real = client.put_object
+
+    def put_object(Key, **kwargs):
+        client.put_object = real
+        shutil.rmtree(directory_of(Key))
+        real(Key=Key, **kwargs)
+    client.put_object = put_object
+
+
+def test_claude_main_goes_on_past_a_project_directory_removed_during_the_run(tmp):
+    """A scratch checkout's project is deleted with it, also mid-run."""
+    projects, client = Path(tmp) / "projects", _util.FakeS3(_BUCKET)
+    for name in "abc":
+        _write(projects / name / "s.jsonl", _session_body(_claude_entries()))
+    _removing(client, lambda key: projects / key[0])
+    assert _claude_main(tmp, [], client)[0] == 0 and len(list(projects.iterdir())) == 2
+    assert set(client.objects) == {"a/s/s.jsonl.xz", "b/s/s.jsonl.xz", "c/s/s.jsonl.xz", _STORE.manifest_key()}
 
 
 def test_claude_main_dry_run_writes_nothing_to_the_bucket(tmp):
@@ -1660,6 +1682,20 @@ def test_kimi_ignores_loose_files_where_directories_should_be(tmp):
     dest, client, _ = _dest()
     with sandbox(_KIMI, KIMI_DIR=kimi_dir, SESSIONS_DIR=sessions, KIMI_CODE_DIR=kc, KC_SESSIONS_DIR=kc / "sessions"):
         assert _KIMI.archive_sessions(dest, _cutoff(1)) == _KIMI.archive_kimi_code_sessions(dest, _cutoff(1)) == (0, 0, 0) and client.objects == {}
+
+
+def test_kimi_goes_on_past_a_directory_removed_during_the_run(tmp):
+    """Each tree's first PUT is a project marker, before its sessions are listed."""
+    paths = {hashlib.md5(path.encode()).hexdigest(): path for path in ("/p/one", "/p/two")}
+    _write(Path(tmp) / "kimi" / "kimi.json", json.dumps({"work_dirs": [{"path": path} for path in paths.values()]}))
+    kc = Path(tmp) / "kimi-code"
+    for phash, path in paths.items():
+        _write(Path(tmp) / "kimi" / "sessions" / phash / "s" / "wire.jsonl", "{}\n")
+        _write(kc / "sessions" / f"wd_p_{phash[:12]}" / "s" / "state.json", json.dumps({"cwd": path}))
+    for walk, home, tree, name in ((_legacy_walk, tmp, Path(tmp) / "kimi", "{}"), (_kc_walk, kc, kc, "wd_p_{}")):
+        dest, client, _ = _dest()
+        _removing(client, lambda key, tree=tree, name=name: tree / "sessions" / name.format(key.split("/")[1]))
+        assert walk(home, dest, _cutoff()) == (3, 0, 0) and len(list((tree / "sessions").iterdir())) == 1, tree
 
 
 def test_kimi_code_deletes_a_session_only_when_every_wire_is_stale(tmp):

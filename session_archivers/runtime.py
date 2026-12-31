@@ -145,6 +145,14 @@ def may_delete(path, cutoff, stores, log, *, age=None, files=(), trees=(),
     return False
 
 
+def entries(directory):
+    '''What `directory` holds; nothing once it is gone.'''
+    try:
+        return list(directory.iterdir())
+    except FileNotFoundError:
+        return []
+
+
 def sweep_files(directory, cutoff, dry_run, log):
     '''Delete the files directly under `directory` that are older than
     `cutoff`. Missing directory: nothing to do.'''

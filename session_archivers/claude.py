@@ -317,7 +317,7 @@ def archive_projects(dest, zai_dest, cutoff, local_dest=None,  # pylint: disable
             n_deleted += 1
 
         # Pass 2: orphan UUID dirs, whose transcript is already gone.
-        for sub in project_dir.iterdir():
+        for sub in runtime.entries(project_dir):
             if not sub.is_dir() or sub.name in NOT_SESSION_DIRS:
                 continue
             if sub.name in jsonl_stems:

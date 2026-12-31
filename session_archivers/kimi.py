@@ -176,7 +176,7 @@ def archive_kimi_code_sessions(dest, cutoff):  # pylint: disable=too-many-locals
 
         path = workdirs.get(session_hash)
         if not path:
-            for sess_dir in bucket_dir.iterdir():
+            for sess_dir in runtime.entries(bucket_dir):
                 if sess_dir.is_dir():
                     path = _workdir_from_state(sess_dir)
                     if path:
@@ -186,7 +186,7 @@ def archive_kimi_code_sessions(dest, cutoff):  # pylint: disable=too-many-locals
             n_uploaded += up
             n_failed += failed
 
-        for session_dir in bucket_dir.iterdir():
+        for session_dir in runtime.entries(bucket_dir):
             if not session_dir.is_dir():
                 continue
             r2_prefix = f'sessions/{session_hash}/{session_dir.name}'
@@ -207,7 +207,7 @@ def archive_kimi_code_sessions(dest, cutoff):  # pylint: disable=too-many-locals
                     n_failed += 1
 
             if agents_dir.is_dir():
-                for agent_dir in agents_dir.iterdir():
+                for agent_dir in runtime.entries(agents_dir):
                     if not agent_dir.is_dir() or agent_dir.name == 'main':
                         continue
                     sub_prefix = f'{r2_prefix}/subagents/{agent_dir.name}'
@@ -261,7 +261,7 @@ def archive_kimi_code_sessions(dest, cutoff):  # pylint: disable=too-many-locals
             # Delete gate: the newest wire.jsonl mtime anywhere in the session.
             newest_wire = main_wire if main_wire.is_file() else None
             if agents_dir.is_dir():
-                for agent_dir in agents_dir.iterdir():
+                for agent_dir in runtime.entries(agents_dir):
                     if not agent_dir.is_dir():
                         continue
                     wire = agent_dir / 'wire.jsonl'
@@ -305,7 +305,7 @@ def archive_sessions(dest, cutoff):
             n_uploaded += up
             n_failed += failed
 
-        for uuid_dir in session_hash_dir.iterdir():
+        for uuid_dir in runtime.entries(session_hash_dir):
             if not uuid_dir.is_dir():
                 continue
             r2_prefix = f'sessions/{session_hash}/{uuid_dir.name}'

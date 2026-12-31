@@ -1,67 +1,84 @@
 # session-archivers
 
-R2 archivers for the session transcripts of three agent harnesses: Claude Code,
-Kimi and Codex.
+Archives the session transcripts of Claude Code, Kimi and Codex to Cloudflare
+R2, one command per harness, made to run hourly from cron or Task Scheduler. A
+local session older than three days is deleted once the bucket verifiably holds
+it.
 
-Each harness stores sessions differently — Claude by project directory, Kimi by
-working directory, Codex in date buckets — so the three walks are three modules
-rather than one parameterised routine. Each also has its own bucket:
-`R2_BUCKET_CLAUDE`, `R2_BUCKET_KIMI` and `R2_BUCKET_CODEX` are separate
-destinations and nothing merges them. The Claude archiver splits its tree one
-step further: a Claude Code session can be powered by GLM (served through a
-z.ai endpoint), by a model served from our own hardware, or by a
-model served through OpenRouter's Anthropic-compatible endpoint just as well
-as by Anthropic's models, and each session files under the bucket of the
-provider that actually ran it — `R2_BUCKET_CLAUDE`, `R2_BUCKET_ZAI`,
-`R2_BUCKET_LOCAL` or `R2_BUCKET_OPENROUTER`.
+| Command | Archives | Into bucket (default name) |
+| --- | --- | --- |
+| `archive-claude-sessions` | `~/.claude/projects/` | `claude`, `zai`, `local` or `openrouter`, by the provider that ran the session |
+| `archive-kimi-sessions` | `~/.kimi-code/sessions/`, `~/.kimi/sessions/`, `~/.kimi/user-history/` | `kimi` |
+| `archive-codex-sessions` | `~/.codex/sessions/`, `~/.codex/archived_sessions/` | `codex` |
 
-What the three share is the *way* each one is written to — one manifest
-format, one single-instance lock, one compression policy — so a dashboard
-reads all three the same way. Since 1.1.0 that half is shared modules instead
-of three copies of itself:
+A first run over one project with three sessions, one of them ten days old and
+one that names no known model (the lines for the other three buckets are left
+out):
 
-| Module | What it owns |
-| --- | --- |
-| `store.py` | The destination. Per-machine manifest, bucket inventory, the upload forms. Takes the bucket name as an argument. |
-| `uploads.py` | The compression policy: which keys are stored xz and at what preset, compression streamed from the file, and one compression per file for every bucket it goes to. |
-| `runtime.py` | The host. Logging, the single-instance lock, the retention predicate, the one local-delete decision every walk makes through it, the local scratch sweeps. |
-| `claude.py` / `kimi.py` / `codex.py` | One tree walk each, and the keys it files things under. |
+```
+$ archive-claude-sessions
+2027-01-01T00:10:39 starting cleanup-sessions (DAYS=3, dry_run=False)
+2027-01-01T00:10:39 first inventory page: 0 objects in bucket 'claude'
+2027-01-01T00:10:39 manifest manifests/93046d4fa2185a30.json: 0 known stored objects
+2027-01-01T00:10:39 skipped unknown-model session: /home/alice/.claude/projects/-home-alice-app/e25a90c4.jsonl: mystery
+2027-01-01T00:10:39 manifest saved: manifests/93046d4fa2185a30.json (3 entries)
+2027-01-01T00:10:39 done — uploaded=3 deleted=1 failures=0 skipped_unknown=1
+```
 
-The copies were the right call while these were standalone scripts, copied onto
-a machine one file at a time with nothing else present. They install as one
-package now, so three copies bought nothing but three places for a fix to land
-in two of.
+The bucket then holds, beside the manifest, the two transcripts and the one
+file in the first session's data directory:
+
+```
+-home-alice-app/4f0c2a9e/4f0c2a9e.jsonl.xz
+-home-alice-app/4f0c2a9e/data/tool-results/1.txt.xz
+-home-alice-app/b81d7736/b81d7736.jsonl.xz
+```
 
 ## Install
 
-Not on PyPI. Every release publishes the wheel with a `SHA256SUMS` file beside
-it, and checking against it is the point: fetching "the newest release" is
-otherwise a promise about a URL, not about the artifact CI built. Run these
-in an empty directory: with no tag, `gh release download` fetches the latest
-release, and then needs `--pattern`; in an empty directory the wheel pattern
-matches only the wheel it fetched.
+Needs Python 3.14 or newer: check `python3 --version`. Where it is older, as on
+Debian 13 (3.13), install a newer one beside it, for example with
+[uv](https://docs.astral.sh/uv/) (`uv python install 3.14`), and write
+`python3.14` for `python3` below.
+
+Not on PyPI: every release publishes the wheel with a `SHA256SUMS` file beside
+it. In an empty directory, with `curl`, this downloads the latest release,
+checks it and installs it into a virtual environment of its own:
 
 ```sh
-gh release download --repo Nitjsefnie-Harness-Commons/session-archivers --pattern '*'
-sha256sum -c SHA256SUMS
-pip install ./session_archivers-*-py3-none-any.whl
+url=https://github.com/Nitjsefnie-Harness-Commons/session-archivers/releases/latest/download
+curl -fLO "$url/SHA256SUMS"
+curl -fLO "$url/$(awk '{print $2}' SHA256SUMS)"
+sha256sum -c SHA256SUMS &&
+python3 -m venv ~/.local/share/session-archivers &&
+~/.local/share/session-archivers/bin/pip install ./session_archivers-*-py3-none-any.whl
 ```
+
+The commands are then in `~/.local/share/session-archivers/bin/`, and need the
+R2 credentials [Configuration](#configuration) names. With `pipx`,
+`pipx install --python python3 ./session_archivers-*-py3-none-any.whl` in place
+of the last two lines puts them in `~/.local/bin/`.
+
+- Update: run the block again in an empty directory (with `pipx`, add `--force`);
+  `archive-claude-sessions --version` prints the installed release.
+- Remove: `rm -r ~/.local/share/session-archivers`, or
+  `pipx uninstall session-archivers`.
 
 The `release` workflow also attests each wheel's build provenance, binding
 it to the tagged commit and to the workflow run that built it (v1.7.0 and
-earlier predate this and have none). Check it beside the checksum, before
-installing:
+earlier predate this and have none). With the GitHub CLI logged in to an
+account, check it beside the checksum, before installing:
 
 ```sh
 gh attestation verify <wheel> --repo Nitjsefnie-Harness-Commons/session-archivers
 ```
 
-Three console scripts:
+## Usage
 
 ```
-archive-claude-sessions [--days N] [--dry-run]
-archive-kimi-sessions   [--days N] [--dry-run]
-archive-codex-sessions  [--days N] [--dry-run]
+archive-claude-sessions [--days N] [--dry-run] [--version]
+archive-kimi-sessions   [--days N] [--dry-run] [--version]
+archive-codex-sessions  [--days N] [--dry-run] [--version]
 ```
 
 `--dry-run` uploads and deletes nothing, and logs instead, as `DRY …` lines,
@@ -366,6 +383,17 @@ doc naming one of them still works.
 Licensed under [MITNC-1.1](LICENSE) (MIT + No Capture). It gives the MIT permissions to everyone except the AI labs its section 2 excludes, and is source-available, not OSI open source. Versions published under MIT stay under [MIT](LICENSES/MIT.txt).
 
 ## Development
+
+Each harness stores sessions differently (Claude by project directory, Kimi by
+working directory, Codex in date buckets), so the three walks are three
+modules. What they share is the way each bucket is written to:
+
+| Module | What it owns |
+| --- | --- |
+| `store.py` | The destination. Per-machine manifest, bucket inventory, the upload forms. Takes the bucket name as an argument. |
+| `uploads.py` | The compression policy: which keys are stored xz and at what preset, compression streamed from the file, and one compression per file for every bucket it goes to. |
+| `runtime.py` | The host. The command-line flags, logging, the single-instance lock, the retention predicate, the one local-delete decision every walk makes through it, the local scratch sweeps. |
+| `claude.py` / `kimi.py` / `codex.py` | One tree walk each, and the keys it files things under. |
 
 ```sh
 python3 -m pytest tests/                                         # the suite

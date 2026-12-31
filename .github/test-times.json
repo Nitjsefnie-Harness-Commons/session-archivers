@@ -71,7 +71,8 @@
         0.05
       ],
       "tests/test_runtime.py": [
-        0.16
+        0.16,
+        1.26
       ],
       "tests/test_store.py": [
         3.1,

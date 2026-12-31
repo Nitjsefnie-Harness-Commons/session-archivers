@@ -55,10 +55,6 @@ kimi-code:
 as usage_rollup is keyed by session_id, and ingest reads any wire.jsonl
 below it without subagents/ as its main file.
 
-Flags:
-  --days N    retention threshold for the delete gate (default 3)
-  --dry-run   preview: upload and delete nothing; still writes lock and log
-
 Exit code: 1 if a rollout was unreadable, a non-manifest upload failed or the
 run raised, else 0.
 '''
@@ -66,7 +62,6 @@ run raised, else 0.
 # Cross-platform: must work on Linux AND Windows. No POSIX-only calls without
 # a Windows fallback.
 
-import argparse
 import contextlib
 import hashlib
 import json
@@ -77,7 +72,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from . import __version__, lineage, runtime, store
+from . import lineage, runtime, store
 from .settings import setting
 
 BUCKET = setting('R2_BUCKET_CODEX', 'codex')
@@ -95,8 +90,6 @@ DB_TIMEOUT = 30
 # Codex's own per-thread delete, in its order.
 THREAD_HISTORY_TABLES = ('thread_items', 'thread_realtime_items',
                          'thread_turns', 'thread_history_projection_state')
-
-DAYS = runtime.DAYS
 
 
 def project_hash(cwd):
@@ -461,13 +454,7 @@ def archive_rollouts(dest, cutoff):  # pylint: disable=too-many-locals
 
 def main():
     runtime.reconfigure_streams()
-    ap = argparse.ArgumentParser(
-        description=(__doc__ or '').split('\n', maxsplit=1)[0])
-    ap.add_argument('--days', type=int, default=DAYS,
-                    help='retention threshold for the delete gate')
-    ap.add_argument('--dry-run', action='store_true',
-                    help='upload and delete nothing, logging what it would')
-    args = ap.parse_args()
+    args = runtime.parse_args(__doc__)
 
     log = runtime.Logger(LOG_FILE)
 

@@ -15,11 +15,14 @@ dependency is one more thing that can be missing at 3am, and the single-
 instance lock has to work on both.
 """
 
+import argparse
 import os
 import shutil
 import sys
 import time
 from pathlib import Path
+
+from . import __version__
 
 DAYS = 3
 """Default retention threshold, in days, for the delete gate."""
@@ -181,6 +184,17 @@ def sweep_dirs(directory, cutoff, dry_run, log):
             log(f'  DRY rmtree {entry}')
         else:
             shutil.rmtree(entry, ignore_errors=True)
+
+
+def parse_args(doc):
+    '''The flags every archiver takes, under the first line of its `doc`.'''
+    ap = argparse.ArgumentParser(description=(doc or '').split('\n', maxsplit=1)[0])
+    ap.add_argument('--days', type=int, default=DAYS,
+                    help=f'retention threshold for the delete gate (default {DAYS})')
+    ap.add_argument('--dry-run', action='store_true',
+                    help='upload and delete nothing, logging what it would')
+    ap.add_argument('--version', action='version', version=f'%(prog)s {__version__}')
+    return ap.parse_args()
 
 
 def reconfigure_streams():

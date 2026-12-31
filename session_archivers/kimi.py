@@ -23,17 +23,12 @@ Only the WALKS are here. The destination — compression, manifest, inventory �
 lives in store.py and uploads.py, the host side — logging, locking, the
 retention predicate — in runtime.py.
 
-Flags:
-  --days N    retention threshold for the delete gate (default 3)
-  --dry-run   preview: upload and delete nothing; still writes lock and log
-
 Exit code: 1 if `failures=` > 0 or the run raised, else 0.
 '''
 
 # Cross-platform: must work on Linux AND Windows. No POSIX-only calls without a
 # Windows fallback.
 
-import argparse
 import hashlib
 import io
 import json
@@ -42,7 +37,7 @@ import shutil
 import time
 from pathlib import Path
 
-from . import __version__, runtime, store
+from . import runtime, store
 from .settings import setting
 from .uploads import _signature, compress
 
@@ -60,8 +55,6 @@ USER_HISTORY_DIR = KIMI_DIR / 'user-history'
 # (Legacy ~/.kimi/sessions is still archived as a SOURCE — see archive_sessions.)
 LOCK_FILE = KIMI_CODE_DIR / 'archive-sessions.lock'
 LOG_FILE = KIMI_CODE_DIR / 'archive-sessions.log'
-
-DAYS = runtime.DAYS
 
 # The 12-hex tail of a kimi-code bucket directory name (wd_<slug>_<hash>) is
 # the session hash the R2 layout is keyed by.
@@ -397,13 +390,7 @@ def _prune_if_empty(directory, dry_run):
 
 def main():  # pylint: disable=too-many-locals
     runtime.reconfigure_streams()
-    ap = argparse.ArgumentParser(
-        description=(__doc__ or '').split('\n\n', maxsplit=1)[0])
-    ap.add_argument('--days', type=int, default=DAYS,
-                    help=f'retention threshold for delete (default {DAYS})')
-    ap.add_argument('--dry-run', action='store_true',
-                    help='preview only — no uploads, no removals')
-    args = ap.parse_args()
+    args = runtime.parse_args(__doc__)
 
     log = runtime.Logger(LOG_FILE)
     cutoff = time.time() - args.days * 86400

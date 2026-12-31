@@ -34,17 +34,12 @@ locking, the retention predicate — in runtime.py, both shared with the Kimi
 and Codex archivers; provider.py classifies transcripts for the per-provider
 split.
 
-Flags:
-  --days N    retention threshold for the delete gate (default 3)
-  --dry-run   preview: upload and delete nothing; still writes lock and log
-
 A bucket that cannot be listed is logged and skipped; the run goes on.
 
 Exit code: 1 if an upload (not the manifest) failed, a bucket could not be
 listed or the run raised, else 0.
 '''
 
-import argparse
 import json
 import shutil
 import time
@@ -82,8 +77,6 @@ LOG_FILE = CLAUDE_DIR / 'cleanup-sessions.log'
 # misroute. The file wraps the entries in a versioned envelope — see
 # CACHE_FORMAT.
 PROVIDER_CACHE = CLAUDE_DIR / 'cleanup-sessions.providers.json'
-
-DAYS = runtime.DAYS
 
 # Working state, not session history — and memory/ is private notes. Neither
 # belongs in the bucket.
@@ -350,13 +343,7 @@ def archive_projects(dest, zai_dest, cutoff, local_dest=None,  # pylint: disable
 
 def main():  # pylint: disable=too-many-locals
     runtime.reconfigure_streams()
-    ap = argparse.ArgumentParser(
-        description=(__doc__ or '').split('\n\n', maxsplit=1)[0])
-    ap.add_argument('--days', type=int, default=DAYS,
-                    help=f'retention threshold for delete (default {DAYS})')
-    ap.add_argument('--dry-run', action='store_true',
-                    help='preview only — no uploads, no removals')
-    args = ap.parse_args()
+    args = runtime.parse_args(__doc__)
 
     log = runtime.Logger(LOG_FILE)
     cutoff = time.time() - args.days * 86400

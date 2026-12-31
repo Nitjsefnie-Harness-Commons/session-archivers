@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 
 import _util
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "session_archivers"
@@ -40,9 +41,7 @@ def test_no_long_hex_literal_slipped_in():
                 continue
             if re.search(r"['\"][0-9a-f]{32,}['\"]", line):
                 offenders.append(f"{path.name}:{number}")
-    assert not offenders, (
-        "a long hex literal looks like a key and this repo is public: "
-        + ", ".join(offenders))
+    assert not offenders, "a long hex literal looks like a key and this repo is public: " + ", ".join(offenders)
 
 
 def _import(name):
@@ -50,11 +49,12 @@ def _import(name):
     return _util.load_package_module(name)
 
 
-def test_every_archiver_exposes_main():
+def test_every_console_script_prints_its_version(capsys, monkeypatch):
     for name in ARCHIVERS:
-        module = _import(name)
-        assert callable(getattr(module, "main", None)), \
-            f"{name}.py has no main() for its console script"
+        monkeypatch.setattr("sys.argv", [f"archive-{name}-sessions", "--version"])
+        with pytest.raises(SystemExit) as end:
+            _import(name).main()
+        assert (end.value.code, capsys.readouterr().out) == (0, f"archive-{name}-sessions {_import("runtime").__version__}\n")
 
 
 def test_importing_never_demands_credentials():
@@ -113,9 +113,7 @@ def test_the_version_is_a_single_source_of_truth():
             and node.id == "__version__" and isinstance(node.ctx, ast.Store)]
         assert path == PACKAGE / "__init__.py" or not stores, \
             f"{path.relative_to(ROOT)} declares its own __version__"
-    for name in ("kimi", "codex"):
-        assert _import(name).__version__ == version, name
+    assert _import("runtime").__version__ == version
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert 'version = { attr = "session_archivers.__version__" }' in pyproject
-    assert f'"{version}"' not in pyproject, (
-        "the version is repeated in pyproject and can drift from the package")
+    assert f'"{version}"' not in pyproject, "the version is repeated in pyproject and can drift from the package"

@@ -653,63 +653,26 @@ def test_claude_files_an_openrouter_and_claude_session_into_both_buckets(tmp):
     assert zai_client.objects == {}
 
 
-def test_claude_rescans_a_pre_1_5_cache_entry_for_an_openrouter_session(tmp):
-    """A 1.4 cache entry for an OpenRouter session is [size, [], [ids]] — an
-    unknown-skip — and an unchanged-size hit on it would keep the session
-    skipped forever. The versioned cache format drops the whole pre-1.5 file
-    on the floor (one rescan per session, never a misroute), so this session
-    is rescanned and reaches the openrouter bucket."""
-    projects = Path(tmp) / "projects"
-    uuid = "oo02-cache"
-    body = _session_body(_openrouter_entries())
-    jsonl = _write(projects / "p" / f"{uuid}.jsonl", body, days_old=10)
-    cache = Path(tmp) / "providers.json"
-    cache.write_text(json.dumps(
-        {f"p/{uuid}": [len(body), [], ["stealth/space-bunny-alpha"]]}))
-    dest, zai, client, zai_client, said = _dests()
-    openrouter, openrouter_client = _route(_OPENROUTER_BUCKET, said)
-    assert _claude_walk(tmp, dest, zai, _cutoff(), openrouter_dest=openrouter) == (1, 1, 0, 0)
-    assert not jsonl.exists()
-    assert f"p/{uuid}/{uuid}.jsonl.xz" in openrouter_client.objects
-    assert client.objects == {} and zai_client.objects == {}
-    saved = json.loads(cache.read_text(encoding="utf-8"))
-    assert saved["format"] == 4
-    assert saved["entries"][f"p/{uuid}"][1] == ["openrouter"]
-    assert saved["entries"][f"p/{uuid}"][2] == []
-
-
-def test_claude_rescans_a_1_5_cache_skip_for_a_msg_id_openrouter_session(tmp):
-    """OpenRouter now answers with `msg_` ids, so 1.5 classified its sessions
-    by model id alone and cached them as unknown-skips: [size, [], [slug]].
-    An unchanged-size hit on that memo would keep the session skipped
-    forever, so the format moves on and the 1.5 file reads as no cache: the
-    session is rescanned, recognised by its catalog slug and archived."""
-    projects = Path(tmp) / "projects"
-    uuid = "oo04-msgid"
-    entries = [
-        {"type": "user", "message": {"role": "user", "content": "hi"}},
-        {"type": "assistant",
-         "message": {"role": "assistant",
-                     "model": "deepseek/deepseek-v4.1-flash",
-                     "id": "msg_zqqRuytZUGqNTA9ftW5V",
-                     "content": [{"type": "text", "text": "hello"}]}},
-    ]
-    body = _session_body(entries)
-    jsonl = _write(projects / "p" / f"{uuid}.jsonl", body, days_old=10)
-    cache = Path(tmp) / "providers.json"
-    cache.write_text(json.dumps(
-        {"format": 2,
-         "entries": {f"p/{uuid}": [len(body), [],
-                                   ["deepseek/deepseek-v4.1-flash"]]}}))
-    dest, zai, client, zai_client, said = _dests()
-    openrouter, openrouter_client = _route(_OPENROUTER_BUCKET, said)
-    assert _claude_walk(tmp, dest, zai, _cutoff(), openrouter_dest=openrouter) == (1, 1, 0, 0)
-    assert not jsonl.exists()
-    assert f"p/{uuid}/{uuid}.jsonl.xz" in openrouter_client.objects
-    assert client.objects == {} and zai_client.objects == {}
-    saved = json.loads(cache.read_text(encoding="utf-8"))
-    assert saved["format"] == 4
-    assert saved["entries"][f"p/{uuid}"][1:] == [["openrouter"], []]
+def test_claude_rescans_an_openrouter_session_an_older_cache_format_skipped(tmp):  # pylint: disable=too-many-locals
+    """1.4 knew no openrouter family and 1.5 no `msg_` id with a catalog slug:
+    both cached such a session as an unknown-skip, [size, [], [ids]], and an
+    unchanged-size hit on it would keep the session skipped forever."""
+    slug = "deepseek/deepseek-v4.1-flash"
+    msg_id = _entries(slug)
+    msg_id[1]["message"]["id"] = "msg_zqqRuytZUGqNTA9ftW5V"
+    for uuid, entries, model, envelope in (
+            ("oo02-cache", _openrouter_entries(), "stealth/space-bunny-alpha", lambda old: old),
+            ("oo04-msgid", msg_id, slug, lambda old: {"format": 2, "entries": old})):
+        home, body = Path(tmp) / uuid, _session_body(entries)
+        jsonl = _write(home / "projects" / "p" / f"{uuid}.jsonl", body, days_old=10)
+        cache = _write(home / "providers.json", json.dumps(envelope({f"p/{uuid}": [len(body), [], [model]]})))
+        dest, zai, client, zai_client, said = _dests()
+        openrouter, openrouter_client = _route(_OPENROUTER_BUCKET, said)
+        assert _claude_walk(home, dest, zai, _cutoff(), openrouter_dest=openrouter) == (1, 1, 0, 0), uuid
+        assert not jsonl.exists() and f"p/{uuid}/{uuid}.jsonl.xz" in openrouter_client.objects, uuid
+        assert client.objects == {} and zai_client.objects == {}, uuid
+        saved = json.loads(cache.read_text(encoding="utf-8"))
+        assert saved["format"] == 4 and saved["entries"][f"p/{uuid}"][1:] == [["openrouter"], []], uuid
 
 
 def test_claude_files_an_openrouter_transcript_under_claude_without_a_store(tmp):

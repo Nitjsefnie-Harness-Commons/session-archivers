@@ -20,18 +20,19 @@ $ archive-claude-sessions
 2027-01-01T00:10:39 starting cleanup-sessions (DAYS=3, dry_run=False)
 2027-01-01T00:10:39 first inventory page: 0 objects in bucket 'claude'
 2027-01-01T00:10:39 manifest manifests/93046d4fa2185a30.json: 0 known stored objects
-2027-01-01T00:10:39 skipped unknown-model session: /home/alice/.claude/projects/-home-alice-app/e25a90c4.jsonl: mystery
-2027-01-01T00:10:39 manifest saved: manifests/93046d4fa2185a30.json (3 entries)
-2027-01-01T00:10:39 done — uploaded=3 deleted=1 failures=0 skipped_unknown=1
+2027-01-01T00:10:39 unknown model ids in /home/alice/.claude/projects/-home-alice-app/e25a90c4.jsonl: mystery
+2027-01-01T00:10:39 manifest saved: manifests/93046d4fa2185a30.json (4 entries)
+2027-01-01T00:10:39 done — uploaded=4 deleted=1 failures=0 skipped_unknown=0
 ```
 
-The bucket then holds, beside the manifest, the two transcripts and the one
+The bucket then holds, beside the manifest, the three transcripts and the one
 file in the first session's data directory:
 
 ```
 -home-alice-app/4f0c2a9e/4f0c2a9e.jsonl.xz
 -home-alice-app/4f0c2a9e/data/tool-results/1.txt.xz
 -home-alice-app/b81d7736/b81d7736.jsonl.xz
+-home-alice-app/e25a90c4/e25a90c4.jsonl.xz
 ```
 
 ## Install
@@ -251,8 +252,12 @@ counted unknown. A path-shaped id (a llama.cpp server started without an
 alias, `.gguf`, more than one `/`) is not a slug. Otherwise the model text
 matches the known needles
 (`glm` → zai, `bonsai`/`llama` → local, `claude`/`anthropic` → claude).
-A transcript that names no known family — a session that never got a reply,
-say — is not archived anywhere: it is logged and left in place. A llama.cpp
+A transcript that names no known family, such as that of a session whose first
+request failed, files under `claude`, and the run logs it: Claude Code deletes
+a transcript 30 days after its last write (`cleanupPeriodDays`), so one left in
+place would be lost. A session that gets its first reply only after a run has
+filed it there, from another family, files under that family's bucket from then
+on, and the earlier copy stays in `claude`. A llama.cpp
 server reports whatever alias it was started with, so a new GGUF on that lane
 means a new needle in `provider.KNOWN_FAMILIES`, never a catch-all.
 Classifications are memoised in `~/.claude/cleanup-sessions.providers.json`
@@ -272,13 +277,12 @@ The Claude archiver uploads each session under
 directory (where Claude Code keeps subagent transcripts and saved tool
 output) as `<project>/<uuid>/data/<path>`. Any other directory in a project
 directory, such as a `<uuid>/` whose transcript is gone, goes the same way,
-under `<project>/<name>/data/`, when the first `*.jsonl` directly in it, by
-sorted file name, names a known model family; any other is skipped.
+under `<project>/<name>/data/`, filed by the first `*.jsonl` directly in it,
+by sorted file name; one with none is no session and is skipped.
 `<project>` is the name Claude Code gives the project directory, derived
 from the session's working directory (`/home/alice/app` becomes
 `-home-alice-app`), so every key carries that path. It skips the `memory/`
-and `tasks/` directories of a project, a session that names no known model
-family, and everything else under `~/.claude`.
+and `tasks/` directories of a project and everything else under `~/.claude`.
 
 The Kimi archiver uploads each Kimi Code session,
 `~/.kimi-code/sessions/wd_<slug>_<hash>/<session-id>/`, under
@@ -349,7 +353,8 @@ it once it is past `--days` and verified in the bucket (it never deletes a
 Codex rollout in `archived_sessions/`): while the file is on disk, a later
 run can upload it again. Then delete every object under its prefix in every
 bucket it was filed under: `<project>/<uuid>/` for a Claude session, in the
-bucket of each model family its transcript names;
+bucket of each model family its transcript names and in `claude`, which can
+hold a copy from before its first reply;
 `sessions/<hash>/<session-id>/` for a Kimi one;
 `sessions/<hash>/<session_id>/` for a Codex thread, its reverts and
 subagents included. Deleting by prefix takes every storage form:

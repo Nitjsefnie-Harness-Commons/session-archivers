@@ -54,7 +54,8 @@
       ],
       "tests/test_store.py": [
         3.58,
-        5.31
+        5.31,
+        3.03
       ]
     },
     "windows-latest-py3.15": {

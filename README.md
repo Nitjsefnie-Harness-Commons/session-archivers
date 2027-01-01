@@ -121,8 +121,10 @@ Before connecting to a bucket, the Claude and Kimi archivers delete local
 scratch they never upload: the files directly under `~/.claude/debug/`,
 `~/.claude/telemetry/`, `~/.kimi/logs/` and `~/.kimi/telemetry/`, and each
 subdirectory of `~/.claude/file-history/`, whole, once its modification time
-is more than `--days` days old (default 3). A real run does this even when
-the credentials are missing; a dry run only logs it (`DRY rm`, `DRY rmtree`).
+is more than `--days` days old (default 3). The `file-history` of a session
+that is still running stays, since `/rewind` restores files from it. A real run
+does this even when the credentials are missing; a dry run only logs it
+(`DRY rm`, `DRY rmtree`).
 
 Each line an archiver logs goes to stdout and to its own log file:
 `~/.claude/cleanup-sessions.log`, `~/.kimi-code/archive-sessions.log` or

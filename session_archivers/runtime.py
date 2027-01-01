@@ -203,12 +203,12 @@ def sweep_files(directory, cutoff, dry_run, log):
             log(f'  rm failed: {entry}: {e}')
 
 
-def sweep_dirs(directory, cutoff, dry_run, log):
-    '''The same for the subdirectories of `directory`, removed whole.'''
+def sweep_dirs(directory, cutoff, dry_run, log, keep=()):
+    '''The same for the subdirectories of `directory`, removed whole, but for those named in `keep`.'''
     if not directory.is_dir():
         return
     for entry in directory.iterdir():
-        if not entry.is_dir() or not is_old(entry, cutoff):
+        if not entry.is_dir() or entry.name in keep or not is_old(entry, cutoff):
             continue
         if dry_run:
             log(f'  DRY rmtree {entry}')

@@ -51,16 +51,16 @@ permissions:
   contents: read
 
 concurrency:
-  # NOT cancel-in-progress: a superseded test run teaches you nothing and is
-  # worth cancelling; a superseded tag run may be midway through creating a
-  # tag.
+  # NOT cancel-in-progress: a superseded tag run may be midway through
+  # creating a tag.
   group: tag
   cancel-in-progress: false
+  queue: max
 
 jobs:
   tag:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 330
 
     permissions:
       # Creating the tag. release.yml holds its own write permission for the
@@ -191,7 +191,8 @@ jobs:
               case "$1" in "$gate" | "$gate ("*) echo "$gate"; return ;; esac
             done
           }
-          deadline=$(( SECONDS + 45 * 60 ))
+          # A runner can take hours; a job ends at six.
+          deadline=$(( SECONDS + 5 * 3600 ))
           while [ "$SECONDS" -lt "$deadline" ]; do
             runs="$(gh api --paginate \
               -H "Cache-Control: no-cache" \
@@ -244,7 +245,7 @@ jobs:
             echo "Every check passed — proceeding."
             exit 0
           done
-          echo "Timed out after 45 minutes waiting for checks on $SESSION_ARCHIVERS_SHA" >&2
+          echo "Timed out after 5 hours waiting for checks on $SESSION_ARCHIVERS_SHA" >&2
           if [ -n "$missing" ]; then
             echo "These required gates never reported:$missing" >&2
           fi

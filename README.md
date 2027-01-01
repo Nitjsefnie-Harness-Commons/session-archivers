@@ -100,7 +100,9 @@ independent of it. A stale session or uploaded file is removed only once
 the bucket verifiably holds every file in it, in every bucket the session
 was filed under; one that does not stays, and the run logs why:
 `kept, not verified in the bucket`, a failed upload, or a bucket it could
-not list. A run lists the first page of each bucket, and the rest only when
+not list. The Claude archiver also keeps a session that is still running,
+whatever its age, so that it can be resumed after a restart: one that a live
+process names in `~/.claude/sessions/<pid>.json`. A run lists the first page of each bucket, and the rest only when
 the delete gate checks a stale file, an upload checks for the other storage
 form of what it stored, the Kimi archiver reads the prompt history an upload
 would replace, or a write's key sorts past the keys listed so far, so

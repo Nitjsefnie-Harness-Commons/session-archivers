@@ -19,12 +19,13 @@ Behaviour per run:
        claude and logged. Upload (skipped while the manifest signature
        matches; idempotent), then delete locally if jsonl mtime > DAYS — only
        once every family's upload succeeded and every family's bucket
-       verifiably holds the transcript and the data dir.
+       verifiably holds the transcript and the data dir, and never while
+       its session runs.
      Pass 2 — orphan UUID dirs (no matching jsonl, excluding memory/, tasks/):
        classified by the transcript inside them when one is there; a dir with
        no transcript is no session and is skipped; upload always, delete if
-       dir mtime > DAYS and every family's bucket verifiably holds every file
-       in it.
+       dir mtime > DAYS, every family's bucket verifiably holds every file in
+       it and its session does not run.
 4. Log a one-liner summary to ~/.claude/cleanup-sessions.log.
 
 Only the WALK is here. The destination — compression, manifest, inventory —
@@ -80,6 +81,7 @@ PROVIDER_CACHE = CLAUDE_DIR / 'cleanup-sessions.providers.json'
 # Working state, not session history — and memory/ is private notes. Neither
 # belongs in the bucket.
 NOT_SESSION_DIRS = ('memory', 'tasks')
+RUNNING = 'its session is running'
 
 # The cache file is {'format': CACHE_FORMAT, 'entries': {uuid: entry}}.
 #
@@ -199,6 +201,20 @@ def _classify(cache, key, source):
     return families, unknowns
 
 
+def _running_sessions():
+    '''Ids of the sessions a live Claude Code process holds open: it keeps one
+    sessions/<pid>.json each, and a crash leaves it behind.'''
+    running = set()
+    for path in PROJECTS_DIR.with_name('sessions').glob('*.json'):
+        try:
+            entry = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        if isinstance(entry, dict) and runtime.process_runs(entry.get('pid'), entry.get('procStart')):
+            running.add(str(entry.get('sessionId')))
+    return running
+
+
 def cleanup_local(cutoff, dry_run, log):
     '''Delete ~/.claude/{debug/*, file-history/*/, telemetry/*} past `cutoff`.'''
     runtime.sweep_files(DEBUG_DIR, cutoff, dry_run, log)
@@ -226,6 +242,7 @@ def archive_projects(dest, zai_dest, cutoff, local_dest=None,  # pylint: disable
     if not PROJECTS_DIR.is_dir():
         return 0, 0, 0, 0
     cache = _ProviderCache(PROVIDER_CACHE)
+    running = _running_sessions()
     routes = {provider.ZAI: zai_dest, provider.LOCAL: local_dest or dest,
               provider.OPENROUTER: openrouter_dest or dest}
 
@@ -282,7 +299,8 @@ def archive_projects(dest, zai_dest, cutoff, local_dest=None,  # pylint: disable
             data = [(uuid_dir, f'{r2_prefix}/data')] if uuid_dir.is_dir() else []
             if not ok or not complete or not runtime.may_delete(
                     jsonl, cutoff, targets, dest.log,
-                    files=[(jsonl, f'{r2_prefix}/{uuid}.jsonl')], trees=data):
+                    files=[(jsonl, f'{r2_prefix}/{uuid}.jsonl')], trees=data,
+                    kept_because=RUNNING if uuid in running else None):
                 continue
 
             if dest.dry_run:
@@ -315,7 +333,8 @@ def archive_projects(dest, zai_dest, cutoff, local_dest=None,  # pylint: disable
                         f'orphan uuid_dir={sub}')
             if not ok or not complete or not runtime.may_delete(
                     sub, cutoff, targets, dest.log,
-                    trees=[(sub, f'{project}/{sub.name}/data')]):
+                    trees=[(sub, f'{project}/{sub.name}/data')],
+                    kept_because=RUNNING if sub.name in running else None):
                 continue
             if dest.dry_run:
                 dest.log(f'  DRY rmtree {sub}')

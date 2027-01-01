@@ -179,6 +179,16 @@ def test_may_delete_needs_a_stale_age_reference_and_all_of_it_held(tmp):  # pyli
         assert said == ([] if logged is None else [f"  kept, {logged}: {path}"]), row
 
 
+def test_process_runs_tells_a_reused_pid_from_the_process_recorded():
+    """A crashed session's record outlives it, and its pid goes to another."""
+    me = os.getpid()
+    assert _RUNTIME.process_runs(me) and not _RUNTIME.process_runs(2**31 - 2)
+    assert not any(_RUNTIME.process_runs(pid) for pid in (None, "1", 0, -1))
+    if sys.platform == "linux":
+        started = Path(f"/proc/{me}/stat").read_text(encoding="utf-8").rpartition(")")[2].split()[19]
+        assert _RUNTIME.process_runs(me, started) and not _RUNTIME.process_runs(me, "1")
+
+
 # --- the local sweeps ---------------------------------------------------------
 
 def test_sweep_files_removes_only_the_stale_files_directly_under_it(tmp):

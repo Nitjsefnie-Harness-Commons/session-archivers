@@ -615,6 +615,23 @@ def test_claude_files_a_session_naming_no_known_family_under_claude_then_deletes
         assert why.format(jsonl) in said, (uuid, said)
 
 
+def test_claude_keeps_what_a_running_session_needs_to_resume(tmp):
+    """Claude Code names each open session in sessions/<pid>.json, which a
+    crash leaves behind: a dead process, or none named, keeps nothing."""
+    for label, record, kept in (("live", {"pid": os.getpid()}, True), ("dead", {"pid": 2**31 - 2}, False), ("no pid", {}, False)):
+        project = Path(tmp) / label / "projects" / "p"
+        _write(Path(tmp) / label / "sessions" / "1.json", json.dumps({**record, "sessionId": "u"}))
+        _write(Path(tmp) / label / "sessions" / "2.json", "[]" if kept else "{")
+        orphan = _write(project.with_name("q") / "u" / "wire.jsonl", _session_for("claude-opus-5")).parent
+        _age(orphan, 10)
+        jsonl = _write(project / "u.jsonl", _session_for("claude-opus-5"), days_old=10)
+        data = _write(project / "u" / "blob.json", "{}")
+        dest, zai, _, _, said = _dests()
+        assert _claude_walk(Path(tmp) / label, dest, zai, _cutoff()) == (3, 0 if kept else 2, 0, 0), label
+        assert jsonl.exists() == data.exists() == orphan.exists() == kept, label
+        assert [f"  kept, its session is running: {path}" in said for path in (jsonl, orphan)] == [kept, kept], (label, said)
+
+
 def test_claude_skips_an_orphan_dir_with_no_transcript(tmp):
     """A dir with no jsonl in it is no session: it is left alone, and logged."""
     projects = Path(tmp) / "projects"

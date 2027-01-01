@@ -597,37 +597,33 @@ def test_claude_archives_a_known_session_and_logs_its_unknown_ids(tmp):
     assert any("mystery-model-7b" in line for line in said)
 
 
-def test_claude_skips_a_session_naming_no_known_family(tmp):
-    """Unknown models only, no model recorded at all, or only `<synthetic>`
-    (Claude Code's placeholder for locally generated messages, evidence of
-    nothing): not archived anywhere, never deleted, logged. The pre-1.4 rule
-    filed an unclassifiable session under claude instead."""
+def test_claude_files_a_session_naming_no_known_family_under_claude_then_deletes_it(tmp):
+    """Unknown models only, no model recorded at all, or only `<synthetic>`, the
+    line Claude Code writes when the first request fails. Left in place it would
+    be lost: Claude Code deletes a transcript 30 days after its last write."""
     for uuid, body, why in (
-            ("mm05-unknown", _session_for("mystery-model-7b"), "mystery-model-7b"),
-            ("mm06-quiet", '{"type": "user"}\n', "no model recorded"),
-            ("mm07-synthetic", _session_for("<synthetic>", "<synthetic>"),
-             "no model recorded")):
+            ("mm05-unknown", _session_for("mystery-model-7b"), "unknown model ids in {}: mystery-model-7b"),
+            ("mm06-quiet", '{"type": "user"}\n', "no model recorded in {}"),
+            ("mm07-synthetic", _session_for("<synthetic>", "<synthetic>"), "no model recorded in {}")):
         home = Path(tmp) / uuid
         jsonl = _write(home / "projects" / "p" / f"{uuid}.jsonl", body, days_old=10)
         data = _write(home / "projects" / "p" / uuid / "blob.json", "{}")
         dest, zai, client, zai_client, said = _dests()
-        assert _claude_walk(home, dest, zai, _cutoff()) == (0, 0, 0, 1), uuid
-        assert jsonl.exists() and data.exists(), uuid
-        assert client.objects == {} and zai_client.objects == {}, uuid
-        assert any("skipped unknown-model session" in line and why in line
-                   for line in said), uuid
+        assert _claude_walk(home, dest, zai, _cutoff()) == (2, 1, 0, 0), uuid
+        assert not jsonl.exists() and not data.exists(), uuid
+        assert sorted(client.objects) == [f"p/{uuid}/data/blob.json.xz", f"p/{uuid}/{uuid}.jsonl.xz"] and zai_client.objects == {}, uuid
+        assert why.format(jsonl) in said, (uuid, said)
 
 
 def test_claude_skips_an_orphan_dir_with_no_transcript(tmp):
-    """A dir with no jsonl records no model, so it is skipped like any other
-    unclassified session — the old file-under-claude default is gone."""
+    """A dir with no jsonl in it is no session: it is left alone, and logged."""
     projects = Path(tmp) / "projects"
     orphan = _write(projects / "p" / "mm08-orphan" / "out.txt", "left behind")
     dest, zai, client, zai_client, said = _dests()
     assert _claude_walk(tmp, dest, zai, _cutoff(1)) == (0, 0, 0, 1)
     assert orphan.exists()
     assert client.objects == {} and zai_client.objects == {}
-    assert any("no model recorded" in line for line in said)
+    assert said == [f"skipped a directory with no transcript: {orphan.parent}"]
 
 
 def test_claude_files_glm_local_and_openrouter_transcripts_into_their_buckets(tmp):
@@ -728,8 +724,8 @@ def test_claude_rescans_a_session_its_cache_entry_no_longer_describes(tmp):  # p
 
 
 def test_claude_reuses_the_cache_and_saves_only_the_sessions_it_saw(tmp):
-    """Same size as last scan: the cache answers, a cached skip included, where
-    a rescan would route both elsewhere. The save keeps both entries and drops
+    """Same size as last scan: the cache answers, one naming no family included,
+    where a rescan would route both elsewhere. The save keeps both entries and drops
     one for a session gone from disk, though nothing was rescanned."""
     projects = Path(tmp) / "projects"
     body, quiet = _session_for("claude-opus-5"), _session_for("glm-5.3-flash")
@@ -740,10 +736,10 @@ def test_claude_reuses_the_cache_and_saves_only_the_sessions_it_saw(tmp):
     cache = _write(Path(tmp) / "providers.json", json.dumps(
         {"format": 4, "entries": {**kept, "p/gone": [9, ["claude"], []]}}))
     dest, zai, client, zai_client, said = _dests()
-    assert _claude_walk(tmp, dest, zai, _cutoff(1)) == (1, 0, 0, 1)
+    assert _claude_walk(tmp, dest, zai, _cutoff(1)) == (2, 0, 0, 0)
     assert list(zai_client.objects) == ["p/zz08-cache/zz08-cache.jsonl.xz"]
-    assert client.objects == {}
-    assert any("skipped unknown-model session" in line for line in said)
+    assert list(client.objects) == ["p/zz09-quiet/zz09-quiet.jsonl.xz"]
+    assert any(line.endswith("zz09-quiet.jsonl: mystery-model-7b") for line in said), said
     assert json.loads(cache.read_text(encoding="utf-8"))["entries"] == kept
 
 

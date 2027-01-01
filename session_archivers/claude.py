@@ -15,17 +15,16 @@ Behaviour per run:
        (sessions served through OpenRouter's Anthropic-compatible endpoint,
        recognised by a `gen-` message id or a catalog-slug model id, though
        a `local/` model id is always local). A session naming no known
-       family (only unknown model ids, or no model recorded) is NOT archived
-       anywhere: it is logged and left in place. Upload (skipped while the
-       manifest signature matches; idempotent), then delete locally if
-       jsonl mtime > DAYS — only once
-       every family's upload succeeded and every family's bucket
+       family (only unknown model ids, or no model recorded) is filed under
+       claude and logged. Upload (skipped while the manifest signature
+       matches; idempotent), then delete locally if jsonl mtime > DAYS — only
+       once every family's upload succeeded and every family's bucket
        verifiably holds the transcript and the data dir.
      Pass 2 — orphan UUID dirs (no matching jsonl, excluding memory/, tasks/):
        classified by the transcript inside them when one is there; a dir with
-       no transcript records no model and is skipped like any other
-       unclassified session; upload always, delete if dir mtime > DAYS and
-       every family's bucket verifiably holds every file in it.
+       no transcript is no session and is skipped; upload always, delete if
+       dir mtime > DAYS and every family's bucket verifiably holds every file
+       in it.
 4. Log a one-liner summary to ~/.claude/cleanup-sessions.log.
 
 Only the WALK is here. The destination — compression, manifest, inventory —
@@ -150,8 +149,7 @@ class _ProviderCache:
         '''The cached (families, unknowns) for `key`, or None to rescan.
 
         A hit holds only for a file of exactly the cached size; empty sets
-        are a valid hit (an unknown-only session is skipped again without a
-        rescan).
+        are one too.
         '''
         hit = self.entries.get(key)
         if hit is None:
@@ -182,8 +180,7 @@ def _classify(cache, key, source):
 
     `source` is the transcript, or an orphan dir (classified by the transcript
     inside it when one is there). A dir with no transcript, or a transcript
-    that vanished before it could be read, records no model — the caller
-    skips such a session entirely.
+    that vanished before it could be read, records no model.
     '''
     cache.seen.add(key)
     if not source.is_file():
@@ -202,12 +199,6 @@ def _classify(cache, key, source):
     return families, unknowns
 
 
-def _skip_line(path, unknowns):
-    '''The one log line an unarchived session gets: path plus what it named.'''
-    ids = ', '.join(sorted(unknowns)) if unknowns else 'no model recorded'
-    return f'skipped unknown-model session: {path}: {ids}'
-
-
 def cleanup_local(cutoff, dry_run, log):
     '''Delete ~/.claude/{debug/*, file-history/*/, telemetry/*} past `cutoff`.'''
     runtime.sweep_files(DEBUG_DIR, cutoff, dry_run, log)
@@ -224,7 +215,8 @@ def archive_projects(dest, zai_dest, cutoff, local_dest=None,  # pylint: disable
     inference server, `openrouter_dest` for a session served through
     OpenRouter's Anthropic-compatible endpoint (each falling back to `dest`
     when no store is given, the pre-1.3 / pre-1.5 call shapes). A session
-    naming no known family is not archived at all: logged and left in place.
+    naming no known family is filed under `dest` and logged, as Claude Code
+    deletes a transcript 30 days after its last write.
     A store in `unreachable` gets nothing; a session routed to one still goes
     to its other buckets, counts one failure and is never deleted.
     Returns (uploaded, deleted, failed, skipped_unknown) summed over every
@@ -237,8 +229,14 @@ def archive_projects(dest, zai_dest, cutoff, local_dest=None,  # pylint: disable
     routes = {provider.ZAI: zai_dest, provider.LOCAL: local_dest or dest,
               provider.OPENROUTER: openrouter_dest or dest}
 
-    def targets_for(families):
-        '''(reachable routes for `families`, whether that is all of them)'''
+    def targets_for(key, source):
+        '''(reachable routes for a session, whether that is all of them)'''
+        families, unknowns = _classify(cache, key, source)
+        if unknowns:
+            dest.log(f'unknown model ids in {source}: {", ".join(sorted(unknowns))}')
+        elif not families:
+            dest.log(f'no model recorded in {source}')
+        families = families or {provider.CLAUDE}
         targets = [routes.get(family, dest) for family in sorted(families)]
         reachable = [route for route in targets if route not in unreachable]
         return reachable, len(reachable) == len(targets)
@@ -268,15 +266,7 @@ def archive_projects(dest, zai_dest, cutoff, local_dest=None,  # pylint: disable
             jsonl_stems.add(uuid)
             r2_prefix = f'{project}/{uuid}'
             uuid_dir = project_dir / uuid
-            families, unknowns = _classify(cache, f'{project}/{uuid}', jsonl)
-            if not families:
-                dest.log(_skip_line(jsonl, unknowns))
-                n_skipped += 1
-                continue
-            if unknowns:
-                dest.log(f'unknown model ids in {jsonl}: '
-                         f'{", ".join(sorted(unknowns))}')
-            targets, complete = targets_for(families)
+            targets, complete = targets_for(r2_prefix, jsonl)
             n_failed += not complete
 
             if not settle(uploads.upload_file_to(
@@ -315,15 +305,11 @@ def archive_projects(dest, zai_dest, cutoff, local_dest=None,  # pylint: disable
                 continue
             if sub.name in jsonl_stems:
                 continue  # already handled in pass 1
-            families, unknowns = _classify(cache, f'{project}/{sub.name}', sub)
-            if not families:
-                dest.log(_skip_line(sub, unknowns))
+            if provider.transcript_in(sub) is None:
+                dest.log(f'skipped a directory with no transcript: {sub}')
                 n_skipped += 1
                 continue
-            if unknowns:
-                dest.log(f'unknown model ids in {sub}: '
-                         f'{", ".join(sorted(unknowns))}')
-            targets, complete = targets_for(families)
+            targets, complete = targets_for(f'{project}/{sub.name}', sub)
             n_failed += not complete
             ok = settle(uploads.upload_dir_to(targets, sub, f'{project}/{sub.name}/data'),
                         f'orphan uuid_dir={sub}')

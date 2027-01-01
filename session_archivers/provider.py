@@ -19,8 +19,7 @@ the transcript. `<synthetic>` is Claude Code's placeholder for locally
 generated messages and is ignored outright — evidence of nothing.
 
 Unclassifiable — no assistant entry at all, only unknown model ids, or only
-`<synthetic>` — has no known family, and the caller skips the session
-entirely: it is never uploaded, never deleted, and logged instead.
+`<synthetic>` — has no known family, and the caller files it under claude.
 """
 
 import json

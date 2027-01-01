@@ -8,7 +8,7 @@ different buckets, and nothing here merges them. The Claude tree is split one
 step further by provider (`provider.py`) — a session files under the bucket
 of EVERY model family its transcript names, so a session both Claude Code and
 GLM wrote lands in R2_BUCKET_CLAUDE and R2_BUCKET_ZAI alike, and one naming no
-known family is skipped entirely rather than filed somewhere plausible.
+known family is filed under R2_BUCKET_CLAUDE and logged.
 
 What the three DO share is the way each one is written to — one compression
 policy, one per-machine manifest, one single-instance lock — so a dashboard

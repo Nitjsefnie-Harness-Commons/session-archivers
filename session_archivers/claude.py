@@ -218,7 +218,7 @@ def _running_sessions():
 def cleanup_local(cutoff, dry_run, log):
     '''Delete ~/.claude/{debug/*, file-history/*/, telemetry/*} past `cutoff`.'''
     runtime.sweep_files(DEBUG_DIR, cutoff, dry_run, log)
-    runtime.sweep_dirs(FILE_HISTORY_DIR, cutoff, dry_run, log)
+    runtime.sweep_dirs(FILE_HISTORY_DIR, cutoff, dry_run, log, keep=_running_sessions())
     runtime.sweep_files(TELEMETRY_DIR, cutoff, dry_run, log)
 
 

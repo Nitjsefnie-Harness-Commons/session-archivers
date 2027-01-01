@@ -429,17 +429,17 @@ def test_claude_cleanup_sweeps_all_three_scratch_dirs(tmp):
     stale_debug = _write(root / "debug" / "old.log", "x", days_old=10)
     fresh_debug = _write(root / "debug" / "new.log", "x")
     stale_tel = _write(root / "telemetry" / "old.jsonl", "x", days_old=10)
-    hist = root / "file-history" / "session-1"
-    _write(hist / "a.txt", "x")
+    hist, rewind = (_write(root / "file-history" / uuid / "a.txt", "x").parent for uuid in ("ended", "running"))
     _age(hist, 10)
-    with sandbox(_CLAUDE, DEBUG_DIR=root / "debug",
-                 FILE_HISTORY_DIR=root / "file-history",
-                 TELEMETRY_DIR=root / "telemetry"):
+    _age(rewind, 10)
+    _write(root / "sessions" / "1.json", json.dumps({"pid": os.getpid(), "sessionId": "running"}))
+    with sandbox(_CLAUDE, PROJECTS_DIR=root / "projects", DEBUG_DIR=root / "debug",
+                 FILE_HISTORY_DIR=root / "file-history", TELEMETRY_DIR=root / "telemetry"):
         _CLAUDE.cleanup_local(_cutoff(), False, print)
     assert not stale_debug.exists()
     assert fresh_debug.exists()
     assert not stale_tel.exists()
-    assert not hist.exists()
+    assert not hist.exists() and rewind.exists()
 
 
 # --- claude: main ----------------------------------------------------------------

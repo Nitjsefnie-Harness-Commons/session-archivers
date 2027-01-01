@@ -710,24 +710,21 @@ def test_claude_files_an_openrouter_transcript_under_claude_without_a_store(tmp)
     assert zai_client.objects == {}
 
 
-def test_claude_rescans_a_grown_session_that_gained_a_family(tmp):
-    """A transcript is append-only, but growth can ADD a family — so a cache
-    hit no longer survives growth: the file is scanned again and filed under
-    the family it gained too."""
-    projects = Path(tmp) / "projects"
-    uuid = "zz06-cache"
-    old_body = _session_for("claude-opus-5")
-    new_body = old_body + _session_for("glm-5.3-flash")
-    _write(projects / "p" / f"{uuid}.jsonl", new_body)
-    cache = Path(tmp) / "providers.json"
-    # Cached, in the current format, when the file was smaller and named
-    # only claude.
-    cache.write_text(json.dumps(
-        {"format": 4, "entries": {"p/zz06-cache": [len(old_body), ["claude"], []]}}))
-    dest, zai, client, zai_client, _ = _dests()
-    assert _claude_walk(tmp, dest, zai, _cutoff(1)) == (2, 0, 0, 0)
-    assert f"p/{uuid}/{uuid}.jsonl.xz" in zai_client.objects
-    assert f"p/{uuid}/{uuid}.jsonl.xz" in client.objects
+def test_claude_rescans_a_session_its_cache_entry_no_longer_describes(tmp):  # pylint: disable=too-many-locals
+    """A transcript that grew can have gained a family, one that shrank was
+    rewritten, and a pre-1.4 entry, [size, provider], names no family set."""
+    claude, glm = _session_for("claude-opus-5"), _session_for("glm-5.3-flash")
+    for uuid, body, cached, families in (
+            ("grown", claude + glm, {"format": 4, "entries": {"p/grown": [len(claude), ["claude"], []]}}, ["claude", "zai"]),
+            ("shrunk", claude, {"format": 4, "entries": {"p/shrunk": [len(claude) + 5, ["zai"], []]}}, ["claude"]),
+            ("old", glm, {"p/old": [len(glm), "zai"]}, ["zai"])):
+        home = Path(tmp) / uuid
+        _write(home / "projects" / "p" / f"{uuid}.jsonl", body)
+        cache = _write(home / "providers.json", json.dumps(cached))
+        dest, zai, client, zai_client, _ = _dests()
+        assert _claude_walk(home, dest, zai, _cutoff(1)) == (len(families), 0, 0, 0), uuid
+        assert [f"p/{uuid}/{uuid}.jsonl.xz" in each.objects for each in (client, zai_client)] == ["claude" in families, "zai" in families], uuid
+        assert json.loads(cache.read_text(encoding="utf-8")) == {"format": 4, "entries": {f"p/{uuid}": [len(body), families, []]}}, uuid
 
 
 def test_claude_reuses_the_cache_and_saves_only_the_sessions_it_saw(tmp):
@@ -748,39 +745,6 @@ def test_claude_reuses_the_cache_and_saves_only_the_sessions_it_saw(tmp):
     assert client.objects == {}
     assert any("skipped unknown-model session" in line for line in said)
     assert json.loads(cache.read_text(encoding="utf-8"))["entries"] == kept
-
-
-def test_claude_rescans_an_old_format_cache_entry(tmp):
-    """A pre-1.4 entry ([size, provider]) carries no family set: it is treated
-    as uncached — rescanned, never crashed on, never misrouted from."""
-    projects = Path(tmp) / "projects"
-    uuid = "zz10-oldfmt"
-    body = _session_for("glm-5.3-flash")
-    _write(projects / "p" / f"{uuid}.jsonl", body)
-    cache = Path(tmp) / "providers.json"
-    cache.write_text(json.dumps({"p/zz10-oldfmt": [len(body), "zai"]}))
-    dest, zai, _, zai_client, _ = _dests()
-    assert _claude_walk(tmp, dest, zai, _cutoff(1)) == (1, 0, 0, 0)
-    assert f"p/{uuid}/{uuid}.jsonl.xz" in zai_client.objects
-    saved = json.loads(cache.read_text(encoding="utf-8"))
-    assert saved["format"] == 4
-    entry = saved["entries"]["p/zz10-oldfmt"]
-    assert entry[1] == ["zai"] and entry[2] == []
-
-
-def test_claude_rescans_a_session_that_shrank_below_its_cached_size(tmp):
-    """A file smaller than the cache remembers was rewritten: rescan it."""
-    projects = Path(tmp) / "projects"
-    uuid = "zz07-shrunk"
-    body = _session_for("claude-opus-5")
-    _write(projects / "p" / f"{uuid}.jsonl", body)
-    cache = Path(tmp) / "providers.json"
-    cache.write_text(
-        json.dumps({"p/zz07-shrunk": [len(body) + 5, ["zai"], []]}))
-    dest, zai, client, zai_client, _ = _dests()
-    assert _claude_walk(tmp, dest, zai, _cutoff(1)) == (1, 0, 0, 0)
-    assert f"p/{uuid}/{uuid}.jsonl.xz" in client.objects
-    assert zai_client.objects == {}
 
 
 def test_claude_persists_the_provider_cache_on_a_real_run_only(tmp):

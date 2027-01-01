@@ -123,6 +123,36 @@ def is_old(path, cutoff):
         return False
 
 
+def process_runs(pid, started=None):
+    '''Whether process `pid` is alive; on Linux also, given `started`, whether
+    it is the one /proc says started then, as a pid is reused.'''
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    if sys.platform == 'win32':  # where os.kill(pid, 0) sends a Ctrl+C
+        import ctypes  # pylint: disable=import-outside-toplevel
+        kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.get_last_error() == 5  # access denied: alive
+        code = ctypes.c_ulong()
+        kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+        kernel32.CloseHandle(handle)
+        return code.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except PermissionError:
+        pass
+    except (OSError, OverflowError):
+        return False
+    if sys.platform == 'linux' and started:
+        try:
+            stat = Path(f'/proc/{pid}/stat').read_text(encoding='utf-8', errors='replace')
+            return stat.rpartition(')')[2].split()[19] == str(started)
+        except OSError:
+            pass
+    return True
+
+
 UNVERIFIED = 'not verified in the bucket'
 """Why `may_delete` keeps a stale path a store does not hold."""
 

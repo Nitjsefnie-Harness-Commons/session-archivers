@@ -48,8 +48,8 @@
     12062
   ],
   "session_archivers/kimi.py": [
-    2767,
-    11079
+    2760,
+    11210
   ],
   "session_archivers/provider.py": [
     3408,
@@ -76,8 +76,8 @@
     15572
   ],
   "tests/test_package_contract.py": [
-    1035,
-    4256
+    1014,
+    4229
   ],
   "tests/test_runtime.py": [
     1591,

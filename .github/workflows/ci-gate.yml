@@ -9,6 +9,12 @@ on:
   pull_request:
   push:
     branches: [main]
+    paths-ignore:
+      # A record commit's numbers come from the run that just tested the same code.
+      - '.github/ci-thresholds.json'
+      - '.github/comment-share.json'
+      - '.github/size-baseline.json'
+      - '.github/test-times.json'
   workflow_dispatch:
 
 permissions:

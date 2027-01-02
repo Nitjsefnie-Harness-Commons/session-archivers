@@ -40,6 +40,11 @@ on:
       - '**/*.md'
       - 'LICENSE'
       - '.gitignore'
+      # Record commits start no ci gate run, so the waiter would end red on them.
+      - '.github/ci-thresholds.json'
+      - '.github/comment-share.json'
+      - '.github/size-baseline.json'
+      - '.github/test-times.json'
   workflow_dispatch:
     inputs:
       sha:

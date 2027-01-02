@@ -101,7 +101,8 @@ python3 .github/scripts/aggregate_gate.py --self-test
 ```
 
 - `ci gate` calls `tests`, `lint`, `types`, `audit`, `codeql` and `actionlint`
-  as reusable-workflow legs on every pull request and push to `main`, and
+  as reusable-workflow legs on every pull request and every push to `main` but
+  one that changes only the ratchets' records under `.github/`, and
   `Nitjsefnie-Actions/test-ratchet`'s `report` as a job of its own after
   `tests`. Its `aggregate` job is green only when every leg and `report`
   succeeded, or was skipped
